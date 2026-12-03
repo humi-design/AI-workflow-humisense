@@ -1,0 +1,251 @@
+# Architecture
+
+## Purpose
+
+Humisense Brain is the operating layer for industrial AI: it connects plant and
+enterprise systems, turns signals into insight, coordinates agents and
+workflows, and preserves organizational memory.
+
+This document describes the foundation architecture. Business modules are
+contracts at this stage; the structure below is what future work plugs into.
+
+## System context
+
+```
+┌──────────────────┐        HTTPS / JSON        ┌───────────────────────────┐
+│  React console   │ ─────────────────────────▶ │  FastAPI modular monolith │
+│  static build    │ ◀───────────────────────── │                           │
+└──────────────────┘    X-Request-ID, errors    │  api → services → repos   │
+                                                 │        │         │        │
+┌──────────────────┐                             │        ▼         ▼        │
+│ cron / cPanel    │ ── python -m app.tasks ───▶ │   intelligence  models    │
+└──────────────────┘                             └──────────┬────────────────┘
+                                                            │
+                                                 ┌──────────▼──────────┐
+                                                 │      MySQL 8        │
+                                                 │  utf8mb4, InnoDB    │
+                                                 └─────────────────────┘
+
+External AI providers (OpenAI, Anthropic, Groq) and industrial connectors are
+reached only through module contracts, never from routes.
+```
+
+The frontend and backend are separate deployables. They share only HTTP
+contracts and the build-time API base URL.
+
+## Modular monolith rules
+
+1. One deployable API process. Modules are Python packages, not services.
+2. Dependencies point inward: `api → services → repositories → models`.
+   `core`, `schemas` and `security` may be imported by any layer.
+3. Routes never contain SQL and repositories never contain HTTP concerns.
+4. Cross-module calls go through a service or an explicit contract, never by
+   importing another module's internals.
+5. New capability modules (`agents`, `workflows`, …) may depend on `core`,
+   `database`, `schemas`, `security` and `llm`, but not on `api`.
+
+This keeps the door open for extracting a module into its own service later
+without rewriting callers.
+
+## Backend layout
+
+| Path | Layer | Responsibility |
+| --- | --- | --- |
+| `app/api/v1` | Transport | Versioned routers, request dependencies |
+| `app/core` | Cross-cutting | Settings, logging, errors, middleware |
+| `app/schemas` | Contracts | Pydantic request/response models |
+| `app/services` | Application | Orchestration and business rules |
+| `app/repositories` | Persistence | Organization-scoped queries |
+| `app/models` | Domain data | SQLAlchemy models and mixins |
+| `app/database` | Infrastructure | Async engine, session factory, base |
+| `app/security` | Cross-cutting | Hashing, JWT, explicit principal |
+| `app/connectors` | Integration | Industrial and enterprise adapters |
+| `app/intelligence` | Domain | Insight generation |
+| `app/llm` | AI | Provider-neutral gateway |
+| `app/ml` | Data science | Models and feature pipelines |
+| `app/agents` | AI | Agent specification and runtime |
+| `app/workflows` | Orchestration | Durable multi-step execution |
+| `app/memory` | Knowledge | Namespaced organizational memory |
+| `app/tasks` | Operations | Cron jobs and task CLI |
+
+## Request lifecycle
+
+```
+client
+  → CORS
+  → TrustedHost
+  → RequestContextMiddleware   (validate/generate X-Request-ID, access log)
+  → SecurityHeadersMiddleware
+  → route dependency injection (settings, database, service)
+  → service → repository → MySQL
+  → response
+```
+
+Error handling is registered globally in `app/core/errors.py`. The response
+envelope is always:
+
+```json
+{"error": {"code": "...", "message": "...", "details": null, "request_id": "..."}}
+```
+
+Expected errors use `AppError` subclasses. Validation errors are normalized to
+`422` without echoing raw input. Database driver errors become `503`. Unknown
+exceptions become `500` and never leak stack traces, SQL or credentials.
+
+## Startup and shutdown
+
+`create_app()` in `app/application.py` is the composition root:
+
+1. Load and validate settings.
+2. Configure structured logging.
+3. Create the async engine and session factory (no I/O yet).
+4. Register middleware, exception handlers and the v1 router.
+5. On lifespan startup, ping MySQL and log `database_connected` or
+   `database_connection_failed`.
+6. On shutdown, dispose the engine.
+
+`DB_REQUIRE_ON_STARTUP=false` allows the process to start while MySQL is
+temporarily unavailable; readiness then reports `503` until the dependency
+recovers. Set it to `true` when the orchestrator should retry startup instead.
+
+## Configuration
+
+`app/core/config.py` is the single source of runtime configuration.
+
+- `pydantic-settings` reads environment variables and `backend/.env`.
+- Secrets use `SecretStr`; the database URL is logged with the password masked.
+- MySQL is enforced: any other dialect or sync driver is rejected at startup.
+- Production rejects debug mode, wildcard CORS and wildcard allowed hosts.
+- List values accept comma-separated strings or JSON arrays (`NoDecode` plus a
+  validator, because pydantic-settings would otherwise require JSON).
+
+## Logging
+
+`app/core/logging.py` installs one stdout handler. `LOG_FORMAT=json` produces
+one JSON object per line with timestamp, level, logger, message, service,
+environment and, when present, `request_id`, method, path, status and duration.
+Uvicorn access logging is disabled so the request middleware is the single
+source of access records.
+
+## Database
+
+- SQLAlchemy 2 async engine on `mysql+aiomysql`.
+- `pool_pre_ping`, configurable pool sizing and recycle time.
+- Deterministic constraint naming keeps Alembic diffs stable.
+- Timestamps are server defaults (`created_at`, `updated_at`).
+- IDs are UUID strings (`CHAR(36)`) for portability across MySQL versions.
+
+### Data model (foundation)
+
+```
+organizations
+  id (PK, uuid)   name   slug (unique)   is_active   created_at   updated_at
+        │ 1
+        │
+        │ N
+users
+  id (PK, uuid)   organization_id (FK, cascade)   email
+  hashed_password   full_name   is_active   is_superuser
+  created_at   updated_at
+  UNIQUE (organization_id, email)
+```
+
+A user always belongs to exactly one organization. Email uniqueness is scoped
+to the tenant, allowing the same address to exist in separate organizations.
+
+## Tenant isolation
+
+`organizations` is the tenant boundary.
+
+- Repositories require an explicit `organization_id` on every call.
+  `BaseRepository._tenant_clause` raises when it is empty.
+- `OrganizationRepository` scopes by `id`; other repositories scope by
+  `organization_id`.
+- `Principal` in `app/security/context.py` is constructed only from verified
+  credentials. `ensure_organization_access()` rejects cross-tenant access.
+- No code reads `X-Organization-Id`, `X-Tenant-Id` or similar headers. They are
+  listed in `UNTRUSTED_TENANT_HEADERS` as an explicit anti-pattern.
+
+Future authenticated routes must resolve the principal from the access token,
+then pass its organization id to services and repositories.
+
+## AI layer
+
+`app/llm` defines:
+
+- `ChatMessage`, `LLMRequest`, `LLMResponse`, `TokenUsage`.
+- `LLMProvider` with `complete()` and `health()`.
+- A registry mapping `openai`, `anthropic` and `groq` to provider classes.
+- Provider implementations validate key presence and fail closed until a vendor
+  client is wired.
+
+Routes and services must depend on `LLMProvider`, never on a vendor SDK. Model
+names and keys live in settings, so switching providers is configuration only.
+
+The `ml` module follows the same pattern: `Predictor` and `ModelMetadata`
+contracts; pandas/NumPy/scikit-learn are imported inside implementations so the
+API process starts on hosts without the scientific stack.
+
+## Background work
+
+`app/tasks` provides a registry and CLI:
+
+```bash
+python -m app.tasks.cli list
+python -m app.tasks.cli run db-check
+```
+
+Jobs receive a `TaskContext` with settings, a database handle and a logger. The
+CLI configures the same logging and settings as the API, so cron output is
+structured and consistent. The registry is the seam where future jobs
+(connector sync, embedding refresh, report generation) are added.
+
+## Frontend
+
+- React Router defines `/` and `/modules`; unknown routes render a 404 page.
+- TanStack Query owns server state. The system health query polls every 30s;
+  metadata is cached for five minutes.
+- `src/lib/api/client.ts` is a small typed fetch wrapper: timeout, request id
+  propagation, typed `ApiError`, and support for returning `503` bodies (used by
+  the readiness endpoint).
+- shadcn/ui primitives live in `src/components/ui`; design tokens are defined in
+  `src/index.css` with Tailwind v4 `@theme inline`.
+- `VITE_API_BASE_URL` defaults to `/api/v1`; the dev server proxies `/api` to
+  the backend.
+
+The production build is static and can be served by Apache, nginx or cPanel
+without Node.js.
+
+## Key decisions
+
+| Decision | Rationale |
+| --- | --- |
+| Modular monolith | Fast delivery, one deployment, clear seams for future extraction |
+| Async SQLAlchemy + aiomysql | Non-blocking I/O, single MySQL driver in the app |
+| MySQL only | Matches the deployment target; avoids dialect drift |
+| UUID string keys | Portable across MySQL versions and safe in URLs |
+| Explicit tenant parameters | Isolation is enforced by signatures, not convention |
+| Provider registry for LLM | Vendor independence and testability |
+| Stdlib JSON logging | No extra dependency on constrained hosting |
+| a2wsgi for cPanel | Passenger is WSGI-only; the ASGI app is wrapped at the edge |
+
+## Extension guide
+
+1. **New endpoint**: add a schema, service method and router; include it in
+   `app/api/v1/router.py`. Add tests at the API and service layers.
+2. **New model**: add the model, export it in `app/models/__init__.py`, run
+   `alembic revision --autogenerate`, review the diff, then upgrade.
+3. **New module**: create a package with contracts and a docstring. Depend
+   inward, do not import `api`.
+4. **New LLM provider**: implement `LLMProvider`, register it in
+   `app/llm/registry.py`, add settings and tests.
+5. **New connector**: implement `Connector`, register it at startup, and pass a
+   `ConnectorContext` carrying the organization id.
+
+## Constraints
+
+- No authentication endpoints yet; only primitives.
+- No background worker process; cron is the execution model.
+- No caching layer or rate limiter yet.
+- Readiness covers MySQL only; additional dependencies must be added to
+  `SystemService.readiness`.

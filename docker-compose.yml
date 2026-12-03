@@ -1,0 +1,27 @@
+# Local development database only. Production uses a managed MySQL 8 instance.
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: humisense-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-humisense_root_pw}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-humisense}
+      MYSQL_USER: ${MYSQL_USER:-humisense}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-humisense_dev_pw}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./scripts/mysql-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uhumisense", "-phumisense_dev_pw"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  mysql_data:
