@@ -1,0 +1,77 @@
+"""Audit and notification routes."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Query
+
+from app.api.deps import DbSessionDep, PrincipalDep
+from app.models.enums import NotificationStatus
+from app.schemas.operations import AuditEventRead, NotificationRead, NotificationUpdate
+from app.services.operations import AuditService, NotificationService
+
+router = APIRouter(tags=["operations"])
+
+
+@router.get(
+    "/audit-events", response_model=list[AuditEventRead], summary="List audit events"
+)
+async def list_audit_events(
+    principal: PrincipalDep,
+    session: DbSessionDep,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
+    action: str | None = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> list[AuditEventRead]:
+    events = await AuditService(session).list(
+        organization_id=principal.organization_id,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        action=action,
+        limit=limit,
+        offset=offset,
+    )
+    return [AuditEventRead.model_validate(item) for item in events]
+
+
+@router.get(
+    "/notifications",
+    response_model=list[NotificationRead],
+    summary="List the caller's notifications",
+)
+async def list_notifications(
+    principal: PrincipalDep,
+    session: DbSessionDep,
+    status_filter: NotificationStatus | None = Query(default=None, alias="status"),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> list[NotificationRead]:
+    notifications = await NotificationService(session).list_for_user(
+        organization_id=principal.organization_id,
+        recipient_user_id=principal.user_id,
+        status=status_filter,
+        limit=limit,
+        offset=offset,
+    )
+    return [NotificationRead.model_validate(item) for item in notifications]
+
+
+@router.patch(
+    "/notifications/{notification_id}",
+    response_model=NotificationRead,
+    summary="Update the caller's notification status",
+)
+async def update_notification(
+    notification_id: str,
+    payload: NotificationUpdate,
+    principal: PrincipalDep,
+    session: DbSessionDep,
+) -> NotificationRead:
+    notification = await NotificationService(session).update_status(
+        organization_id=principal.organization_id,
+        recipient_user_id=principal.user_id,
+        notification_id=notification_id,
+        payload=payload,
+    )
+    return NotificationRead.model_validate(notification)

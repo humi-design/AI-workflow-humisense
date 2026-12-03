@@ -6,9 +6,9 @@ import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import select, text
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import ConflictError
 from app.database.session import Database
 from app.models.organization import Organization
 from app.repositories.organization import OrganizationRepository
@@ -94,7 +94,7 @@ async def test_duplicate_email_in_same_organization_is_rejected(
         email="dup@example.test",
         hashed_password="hash",
     )
-    with pytest.raises(IntegrityError):
+    with pytest.raises(ConflictError):
         await user_repo.create(
             organization_id=organization.id,
             email="dup@example.test",

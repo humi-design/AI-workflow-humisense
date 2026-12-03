@@ -16,7 +16,7 @@ Humisense Brain — industrial AI operating system. Modular monolith.
 
 ```bash
 docker compose up -d mysql
-cd backend && .venv/bin/python -m pytest          # 63 tests, real MySQL
+cd backend && .venv/bin/python -m pytest          # 83 tests, real MySQL
 cd backend && .venv/bin/ruff check .
 cd backend && .venv/bin/alembic upgrade head
 cd frontend && npm test                           # 22 tests
@@ -33,10 +33,20 @@ cd frontend && npm run build
 - MySQL 8 uses `caching_sha2_password`: `pymysql[rsa]` (cryptography) is
   required. Async SQLAlchemy requires `sqlalchemy[asyncio]` (greenlet).
 - Tests use a real MySQL schema (`humisense_test`), run Alembic automatically,
-  and truncate tables between tests. Override with `TEST_DATABASE_URL`.
-- Tenant IDs are never read from headers. Use `Principal.organization_id` and
-  pass it to repositories; every repository call requires it.
-- No authentication endpoints exist. Do not add fake auth.
+  and delete all registered tables between tests. Override with
+  `TEST_DATABASE_URL`. The suite is 83 backend + 22 frontend tests.
+- MySQL cannot drop an index that backs a foreign key; the Layer 02 migration
+  disables FK checks while dropping tables during downgrade.
+- Tenant IDs are never read from headers. Data routes use `PrincipalDep`
+  (verified bearer JWT) and pass `Principal.organization_id` to services and
+  repositories; every repository call requires it.
+- Layer 02 adds 25 core entities across `models/{identity,people,integration,
+  work,collaboration,industrial,operations}.py`. Migration head is
+  `1fb9c7ca781d`. Repositories hide soft-deleted rows automatically.
+- Services validate referenced foreign keys against the caller's organization
+  before writing. Keep that check when adding new relations.
+- No login endpoints exist. Do not add fake auth; use the JWT primitives and
+  `get_principal` dependency.
 - Frontend API base URL is `VITE_API_BASE_URL` (default `/api/v1`); Vite proxies
   `/api` to port 8000 in development. `npm run build` runs `tsc -b` first.
 - `Makefile` targets wrap the common workflows (`make help`).

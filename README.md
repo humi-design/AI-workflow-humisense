@@ -7,8 +7,10 @@ console, a hardened FastAPI service, MySQL 8 persistence with migrations, a
 provider-independent LLM gateway, and a deployment shape that fits a
 cPanel-style host.
 
-This release establishes the platform layer. It intentionally contains no
-business features, no fake authentication and no seeded credentials.
+This release establishes the platform layer and the Layer 02 core data
+foundation: 25 tenant-scoped entities for industrial operations, work intake,
+AI activity, approvals, connected systems, telemetry and knowledge. It contains
+no fake authentication and no seeded credentials.
 
 ## Stack
 
@@ -30,7 +32,7 @@ business features, no fake authentication and no seeded credentials.
 │   │   ├── api/             v1 routers and dependencies
 │   │   ├── core/            settings, logging, errors, middleware
 │   │   ├── database/        async engine, sessions, declarative base
-│   │   ├── models/          SQLAlchemy models
+│   │   ├── models/          25 core entities, enums and mixins
 │   │   ├── schemas/         Pydantic contracts
 │   │   ├── repositories/    organization-scoped data access
 │   │   ├── services/        business services
@@ -181,12 +183,17 @@ alembic downgrade -1                              # roll back one revision
 ```
 
 The initial migration creates `organizations` and `users`, including the
-composite unique key `(organization_id, email)`.
+composite unique key `(organization_id, email)`. The Layer 02 migration
+(`1fb9c7ca781d`) adds the core data architecture: roles, permissions,
+departments, employees, connectors, connected accounts, source events, work
+items, tasks, AI executions, approvals, conversations, messages, documents,
+production lines, machines, industrial tags, sensor readings, anomalies,
+recommendations, audit events, notifications and knowledge records.
 
 ## Tests and quality gates
 
 ```bash
-# Backend: 63 tests against real MySQL 8 (schema is migrated automatically).
+# Backend: 83 tests against real MySQL 8 (schema is migrated automatically).
 cd backend && .venv/bin/python -m pytest
 
 # Backend lint.
@@ -208,7 +215,7 @@ Quality gate checklist for this layer:
 | MySQL connectivity | `curl -i localhost:8000/api/v1/health/ready` | `200`, `database.status=ok` |
 | Alembic migrations | `cd backend && alembic upgrade head` | reaches head |
 | Health endpoint | `curl localhost:8000/api/v1/health/live` | `200` |
-| Tests pass | `pytest` and `npm test` | 63 + 22 passing |
+| Tests pass | `pytest` and `npm test` | 83 + 22 passing |
 | README setup | follow this document | reproducible |
 
 ## API surface
@@ -220,7 +227,34 @@ Quality gate checklist for this layer:
 | `GET` | `/api/v1/health/live` | Liveness probe (process only) |
 | `GET` | `/api/v1/health/ready` | Readiness probe (returns `503` when degraded) |
 | `GET` | `/api/v1/meta` | Version, environment and module registry |
+| `GET/POST` | `/api/v1/work-items` | Work intake list/create |
+| `GET/PATCH/DELETE` | `/api/v1/work-items/{id}` | Read, update, soft delete |
+| `GET/POST` | `/api/v1/tasks` | Business task list/create |
+| `PATCH` | `/api/v1/tasks/{id}/status` | Enforce the AI task lifecycle |
+| `GET/POST` | `/api/v1/tasks/{id}/ai-executions` | Start/list AI execution attempts |
+| `PATCH` | `/api/v1/ai-executions/{id}/complete` | Record execution result and usage |
+| `GET` | `/api/v1/approvals` | List approvals |
+| `POST` | `/api/v1/tasks/{id}/approvals` | Request approval |
+| `POST` | `/api/v1/approvals/{id}/decision` | Approve or reject |
+| `POST` | `/api/v1/approvals/{id}/result` | Record execution/verification result |
+| `GET/POST` | `/api/v1/departments`, `/api/v1/employees` | People directory |
+| `GET/POST` | `/api/v1/connectors`, `/api/v1/connected-accounts` | Connected systems |
+| `GET/POST` | `/api/v1/source-events` | Idempotent inbound events |
+| `POST` | `/api/v1/source-events/{id}/work-item` | Convert an event to work |
+| `GET/POST` | `/api/v1/conversations`, `/api/v1/documents` | Collaboration records |
+| `GET/POST` | `/api/v1/knowledge-records` | Organizational knowledge |
+| `GET/POST` | `/api/v1/production-lines`, `/api/v1/machines` | Plant assets |
+| `GET/POST` | `/api/v1/industrial-tags`, `/api/v1/sensor-readings` | Tags and readings |
+| `GET` | `/api/v1/industrial-tags/{id}/readings` | Reading history |
+| `GET/POST/PATCH` | `/api/v1/anomalies`, `/api/v1/recommendations` | Insights and actions |
+| `GET` | `/api/v1/audit-events` | Tenant audit trail |
+| `GET/PATCH` | `/api/v1/notifications` | Caller's notifications |
+| `GET/POST` | `/api/v1/roles`, `/api/v1/permissions` | Access catalogue (tenant admin; global permissions need `superadmin`) |
 | `GET` | `/docs` | OpenAPI UI (when enabled) |
+
+Every path except `/`, health, meta and docs requires
+`Authorization: Bearer <JWT>`. The organization is read from the verified token;
+`X-Organization-Id` and similar headers are ignored.
 
 Errors always use one envelope:
 
@@ -236,6 +270,51 @@ Errors always use one envelope:
 ```
 
 Every response carries `X-Request-ID`; structured logs use the same value.
+
+## Core data model (Layer 02)
+
+The initial data foundation is intentionally normalized rather than one wide
+table. Every business entity carries `organization_id` and every repository
+query requires it.
+
+| Group | Entities |
+| --- | --- |
+| Tenancy and access | Organization, User, Role, Permission, UserRole |
+| People | Department, Employee |
+| Integration | Connector, Connected Account, Source Event |
+| Work and AI | Work Item, Task, AI Execution, Approval |
+| Collaboration | Conversation, Message, Document, Knowledge Record |
+| Industrial | Production Line, Machine, Industrial Tag, Sensor Reading, Anomaly, Recommendation |
+| Operations | Audit Event, Notification |
+
+Key rules:
+
+- **Work items** carry source, source record id, title, description, sender,
+  assignee, priority, category, due date, status, related task, original source
+  reference and JSON metadata. `(organization_id, source, source_record_id)` is
+  unique so ingestion is idempotent per tenant.
+- **Tasks** own the 14-state AI lifecycle: `new`, `classified`, `assigned`,
+  `ai_working`, `ai_partially_completed`, `ai_completed`, `employee_required`,
+  `awaiting_approval`, `approved`, `executing`, `completed`, `rejected`,
+  `failed`, `cancelled`. Invalid transitions return `409`.
+- **AI executions** are separate rows from the business task. Provider, model,
+  attempt, tokens, cost, errors, trace id and timestamps are recorded without
+  overwriting task history.
+- **Approvals** record requester, proposed action, target, change summary and
+  payload, then decider, decision timestamp, execution result and verification
+  result.
+- **Soft deletion** applies to employees, connectors, work items, tasks,
+  conversations, documents and knowledge records. Repositories filter
+  `deleted_at IS NULL`; history remains available for audit.
+- **JSON columns** are limited to genuinely variable payloads: connector config,
+  event payloads, metadata, approval payload/results, proposed actions, tags and
+  audit before/after snapshots.
+- **UTC timestamps** are database defaults; the MySQL session is pinned to
+  `+00:00`.
+
+All data routes are tenant-scoped from a verified JWT. There is no login
+endpoint yet, so tokens must be issued by the authentication slice when it
+lands; tests issue signed tokens directly.
 
 ## Configuration
 
@@ -286,9 +365,10 @@ contract scaffolds in this release. They are deliberately not implemented.
 ## Security
 
 - No secrets in source control; `.env` files are ignored.
-- No fake authentication and no auth endpoints yet.
+- No fake authentication and no login endpoints yet. Data routes require a
+  signed bearer token and reject missing/invalid credentials with `401`.
 - Organization scope is never read from `X-Organization-Id` or similar
-  headers. It must come from a verified credential.
+  headers. It comes only from the verified token.
 - All request bodies and query parameters are validated with Pydantic.
 - Errors never expose stack traces, SQL or credentials.
 - Baseline security headers, trusted hosts, CORS allow-listing and request id
@@ -325,8 +405,12 @@ same environment variables and serve `frontend/dist` as static files.
 ## Current limitations
 
 - Authentication and user management endpoints are not implemented. Only
-  primitives exist.
+  primitives exist; data routes need a token from the future auth slice.
 - LLM providers validate configuration but do not call vendor APIs yet.
 - Connectors, intelligence, ML, agents, workflows and memory are contracts.
-- No rate limiting or audit log persistence yet.
+- Audit events are persisted and readable, but write-side audit calls are
+  service-level and not yet emitted by every mutation.
+- Hard deletion of an organization that already has core records is not
+  supported because of MySQL's multiple-cascade-path limitation. Use
+  `is_active`/archival or an explicit retention job.
 - MySQL is the only supported database; settings reject other dialects.

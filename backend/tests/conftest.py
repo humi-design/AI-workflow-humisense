@@ -19,9 +19,11 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.exc import OperationalError
 
+import app.models  # noqa: F401 - register every table before cleanup
 from alembic import command
 from app.application import create_app
 from app.core.config import BACKEND_ROOT, Settings
+from app.database.base import Base
 from app.database.session import Database
 
 TEST_SECRET_KEY = "test-secret-key-not-used-in-production-0123456789"
@@ -114,9 +116,14 @@ def sync_engine(test_database_url: str) -> Iterator[Engine]:
 
 @pytest.fixture(autouse=True)
 def clean_database(sync_engine: Engine, migrated_database: None) -> Iterator[None]:
+    table_names = [
+        table.name
+        for table in reversed(Base.metadata.sorted_tables)
+        if table.name != "alembic_version"
+    ]
     with sync_engine.begin() as connection:
-        connection.execute(text("DELETE FROM users"))
-        connection.execute(text("DELETE FROM organizations"))
+        for table_name in table_names:
+            connection.execute(text(f"DELETE FROM `{table_name}`"))
     yield
 
 

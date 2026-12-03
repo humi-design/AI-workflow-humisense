@@ -26,6 +26,11 @@ MODULES = [
     "workflows",
     "memory",
     "tasks",
+    "identity",
+    "people",
+    "industrial",
+    "collaboration",
+    "operations",
 ]
 
 

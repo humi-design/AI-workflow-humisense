@@ -2,15 +2,18 @@
 
 ## Status of this release
 
-This release establishes the security foundation. It deliberately contains:
+This release establishes the security foundation and the Layer 02 data
+architecture. It deliberately contains:
 
-- **no authentication endpoints** and **no fake authentication**;
+- **no login endpoints** and **no fake authentication**;
 - **no seeded users, passwords or API keys**;
-- **no trust in client-supplied tenant, user or role headers**.
+- **no trust in client-supplied tenant, user or role headers**;
+- data routes that require a **signed bearer JWT** and reject missing or
+  invalid credentials with `401`.
 
 Password hashing, JWT issuance/verification and tenant authorization helpers
-exist as primitives. They must be wired to real endpoints in the authentication
-slice, not bypassed with temporary shortcuts.
+exist as primitives. The authentication slice must issue real tokens through a
+login flow; it must not bypass the existing `get_principal` dependency.
 
 ## Assets
 
@@ -40,20 +43,30 @@ slice, not bypassed with temporary shortcuts.
 - `organizations` is the tenant boundary. Business tables must carry
   `organization_id`.
 - Repositories require an explicit `organization_id`; an empty value raises.
-- `BaseRepository` filters every read by the tenant column.
+- `BaseRepository` filters every read by the tenant column and hides
+  soft-deleted rows by default.
 - `Principal` requires both `user_id` and `organization_id`.
+- Data routes derive the tenant from `get_principal` after JWT verification.
+  No data route accepts an organization id from the request body or query.
 - `ensure_organization_access()` raises `403` for a cross-tenant resource.
 - Headers such as `X-Organization-Id`, `X-Tenant-Id` and `X-Org-Id` are listed
   in `UNTRUSTED_TENANT_HEADERS` and are not read anywhere.
-- Tests cover cross-tenant reads, per-tenant email uniqueness and header
-  spoofing attempts.
+- Services validate every referenced foreign key (employee, task, user,
+  machine, connector, document, …) against the caller's organization before a
+  write. A guessed cross-tenant id returns `404`.
+- Tests cover cross-tenant reads and writes, per-tenant unique constraints,
+  soft-delete filtering and `X-Organization-Id` / `X-Tenant-Id` spoofing.
 
-Correct pattern for future routes:
+Correct pattern used by every data route:
 
 ```python
-principal = require_principal(request)          # from verified JWT
-organization_id = principal.organization_id    # never from a header
-records = await service.list_records(organization_id=organization_id)
+async def list_work_items(
+    principal: PrincipalDep,
+    session: DbSessionDep,
+) -> list[WorkItemRead]:
+    return await WorkItemService(session).list(
+        organization_id=principal.organization_id
+    )
 ```
 
 ### Authentication and authorization primitives
@@ -65,6 +78,10 @@ records = await service.list_records(organization_id=organization_id)
   organization claims (`org`), and the `typ == "access"` marker.
 - Tokens carry `jti` for future revocation and `roles` for coarse authorization.
 - `Principal.has_role()` exists; role checks must be explicit per route.
+- Role/permission tables exist, but token role claims are authoritative until
+  the authentication slice resolves roles from the database. `AdminPrincipalDep`
+  requires the `admin` claim; creating global permissions requires the
+  `superadmin` claim.
 
 ### Input validation
 
@@ -110,8 +127,15 @@ records = await service.list_records(organization_id=organization_id)
 - MySQL 8 with `utf8mb4`.
 - Least privilege is expected: the application user only needs DML/DDL on its
   own schemas.
-- Foreign keys use `ON DELETE CASCADE` where ownership implies deletion.
-- Composite unique constraints prevent tenant-local duplicates.
+- Foreign keys use `ON DELETE CASCADE` for tenant ownership and `SET NULL`
+  for optional cross-record references. Composite unique constraints prevent
+  tenant-local duplicates.
+- Soft deletion (`deleted_at`) preserves history for work items, tasks,
+  conversations, documents, knowledge records, employees and connectors.
+- JSON columns hold only variable payloads; relational fields remain columns.
+- `audit_events` is append-only at the API layer (read-only route); services can
+  record actor, action, entity, before/after and request id.
+- The MySQL session is pinned to `+00:00`, so timestamps are UTC.
 - `pool_pre_ping` avoids stale connections after database restarts.
 
 ## Forbidden patterns
@@ -146,10 +170,10 @@ records = await service.list_records(organization_id=organization_id)
 
 | Threat | Current mitigation | Next step |
 | --- | --- | --- |
-| Spoofing | No auth yet; no header trust; JWT primitives ready | Login, refresh rotation, MFA |
-| Tampering | Pydantic validation, parameterized SQL, signed JWT | Audit log with tamper-evident storage |
-| Repudiation | Request ids and structured logs | Immutable audit trail per organization |
-| Information disclosure | Error sanitization, tenant-scoped queries, secret masking | Field-level encryption for connector credentials |
+| Spoofing | Signed JWT required on data routes; no header trust | Login, refresh rotation, MFA |
+| Tampering | Pydantic validation, parameterized SQL, signed JWT | Tamper-evident audit storage |
+| Repudiation | Request ids, structured logs, persisted audit events | Append-only audit retention and export |
+| Information disclosure | Error sanitization, tenant-scoped queries and reference checks, secret masking | Field-level encryption for connector credentials |
 | Denial of service | DB pool limits, health timeouts | Rate limiting and request size limits |
 | Elevation of privilege | Explicit tenant and role helpers | Central policy layer and tests per route |
 

@@ -40,6 +40,7 @@ class Database:
             connect_args={
                 "connect_timeout": connect_timeout_seconds,
                 "charset": "utf8mb4",
+                "init_command": "SET time_zone = '+00:00'",
             },
         )
         self._session_factory = async_sessionmaker(

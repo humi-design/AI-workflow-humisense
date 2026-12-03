@@ -6,8 +6,10 @@ Humisense Brain is the operating layer for industrial AI: it connects plant and
 enterprise systems, turns signals into insight, coordinates agents and
 workflows, and preserves organizational memory.
 
-This document describes the foundation architecture. Business modules are
-contracts at this stage; the structure below is what future work plugs into.
+This document describes the platform architecture and the Layer 02 core data
+foundation. Capability modules (`connectors`, `intelligence`, `ml`, `agents`,
+`workflows`, `memory`) remain contracts; the data model below is what
+subsequent layers build on.
 
 ## System context
 
@@ -76,7 +78,7 @@ client
   → TrustedHost
   → RequestContextMiddleware   (validate/generate X-Request-ID, access log)
   → SecurityHeadersMiddleware
-  → route dependency injection (settings, database, service)
+  → route dependency injection (settings, database, verified principal)
   → service → repository → MySQL
   → response
 ```
@@ -135,23 +137,90 @@ source of access records.
 - Timestamps are server defaults (`created_at`, `updated_at`).
 - IDs are UUID strings (`CHAR(36)`) for portability across MySQL versions.
 
-### Data model (foundation)
+### Core data model (Layer 02)
+
+The schema is normalized into 25 core entities plus two association tables.
+Every business table carries `organization_id`, and every repository query is
+tenant-scoped.
+
+| Group | Tables |
+| --- | --- |
+| Tenancy and access | `organizations`, `users`, `roles`, `permissions`, `role_permissions`, `user_roles` |
+| People | `departments`, `employees` |
+| Integration | `connectors`, `connected_accounts`, `source_events` |
+| Work and AI | `work_items`, `tasks`, `ai_executions`, `approvals` |
+| Collaboration | `conversations`, `messages`, `documents`, `knowledge_records` |
+| Industrial | `production_lines`, `machines`, `industrial_tags`, `sensor_readings`, `anomalies`, `recommendations` |
+| Operations | `audit_events`, `notifications` |
+
+Key relationships:
 
 ```
 organizations
-  id (PK, uuid)   name   slug (unique)   is_active   created_at   updated_at
-        │ 1
-        │
-        │ N
-users
-  id (PK, uuid)   organization_id (FK, cascade)   email
-  hashed_password   full_name   is_active   is_superuser
-  created_at   updated_at
-  UNIQUE (organization_id, email)
+  ├── users ──< user_roles >── roles ──< role_permissions >── permissions
+  ├── departments ──< employees
+  ├── connectors ──< connected_accounts ──< source_events
+  ├── work_items ──1 tasks ──< ai_executions
+  │       │              └──< approvals
+  │       └── source_events
+  ├── conversations ──< messages
+  ├── documents ──< knowledge_records
+  ├── production_lines ──< machines ──< industrial_tags ──< sensor_readings
+  │                                          └──< anomalies ──< recommendations
+  ├── audit_events
+  └── notifications
 ```
 
-A user always belongs to exactly one organization. Email uniqueness is scoped
-to the tenant, allowing the same address to exist in separate organizations.
+- Work items carry the complete intake envelope required by the product:
+  organization, source, source record id, title, description, sender, assignee,
+  priority, category, status, due date, related task, original source reference
+  and JSON metadata.
+- `(organization_id, source, source_record_id)` is unique on work items, so
+  ingestion is idempotent per tenant. Source events use a comparable unique key
+  including `event_type`.
+- AI executions are deliberately separate from tasks. A task records the
+  business state; each execution records provider, model, attempt, token usage,
+  cost, errors, trace id and timings.
+- Approvals capture the requester, proposed action, target, change summary and
+  payload; the decision adds approver, timestamp and note; execution and
+  verification results are stored after the action runs.
+- Soft deletion (`deleted_at`) is used for employees, connectors, work items,
+  tasks, conversations, documents and knowledge records. Repositories filter
+  deleted rows automatically.
+- JSON is reserved for variable payloads: connector config, source-event
+  payloads, metadata, approval payload/results, proposed actions, tags and
+  audit before/after snapshots. Relational fields are not hidden in JSON.
+- Timestamps are database-generated. The MySQL session is pinned to `+00:00`,
+  so stored `DATETIME` values are UTC.
+
+### Task lifecycle
+
+Tasks own a 14-state lifecycle, enforced in `TaskService`:
+
+```
+new → classified → assigned → ai_working → ai_partially_completed
+                                      └──→ ai_completed
+ai_completed → awaiting_approval → approved → executing → completed
+                              └──→ rejected
+employee_required → assigned / executing / completed
+any active state → failed / cancelled
+```
+
+Invalid transitions raise `409 Conflict` with the current and requested states.
+`started_at` and `completed_at` are maintained by the service. AI execution
+status (`queued`, `running`, `succeeded`, `failed`, `cancelled`) is tracked on
+the execution row, not on the task.
+
+### Approval flow
+
+```
+request (requester) → pending → approved → execution result → verification result
+                            └──→ rejected
+```
+
+Only an approved action may record execution and verification results. The
+approval keeps the original proposal payload, so a later reviewer can see what
+was authorized even if the task changes.
 
 ## Tenant isolation
 
@@ -163,11 +232,13 @@ to the tenant, allowing the same address to exist in separate organizations.
   `organization_id`.
 - `Principal` in `app/security/context.py` is constructed only from verified
   credentials. `ensure_organization_access()` rejects cross-tenant access.
+- Data routes use `get_principal` in `app/api/deps.py`: it verifies the bearer
+  JWT, then builds `Principal(user_id, organization_id, roles)`.
 - No code reads `X-Organization-Id`, `X-Tenant-Id` or similar headers. They are
   listed in `UNTRUSTED_TENANT_HEADERS` as an explicit anti-pattern.
-
-Future authenticated routes must resolve the principal from the access token,
-then pass its organization id to services and repositories.
+- Services validate every referenced id (employee, task, machine, connector,
+  user, document, …) against the same organization before writing a foreign
+  key. A guessed cross-tenant id returns `404`, not a row in another tenant.
 
 ## AI layer
 

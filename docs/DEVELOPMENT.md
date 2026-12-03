@@ -76,8 +76,10 @@ validator.
 ### Tenancy
 
 Every business table carries `organization_id`. Every repository method takes
-it explicitly. Never accept it from a header. When authentication lands, derive
-it from the verified principal.
+it explicitly. Never accept it from a header. Data routes use `PrincipalDep`,
+which verifies the bearer JWT and exposes `principal.organization_id`. There is
+no login endpoint yet, so issue tokens through the authentication slice when it
+lands.
 
 ### Logging
 
@@ -104,7 +106,7 @@ Skeleton:
 # app/api/v1/endpoints/assets.py
 from fastapi import APIRouter
 
-from app.api.deps import DbSessionDep
+from app.api.deps import DbSessionDep, PrincipalDep
 from app.schemas.asset import AssetRead
 from app.services.assets import AssetService
 
@@ -112,13 +114,17 @@ router = APIRouter(prefix="/assets", tags=["assets"])
 
 
 @router.get("/{asset_id}", response_model=AssetRead)
-async def get_asset(asset_id: str, session: DbSessionDep) -> AssetRead:
-    return await AssetService(session).get(asset_id)
+async def get_asset(
+    asset_id: str, principal: PrincipalDep, session: DbSessionDep
+) -> AssetRead:
+    return await AssetService(session).get(
+        organization_id=principal.organization_id, asset_id=asset_id
+    )
 ```
 
-`DbSessionDep` is available in `app/api/deps.py`. Authenticated routes must add a
-principal dependency that verifies a JWT and passes `principal.organization_id`
-to the service.
+`DbSessionDep` and `PrincipalDep` are available in `app/api/deps.py`.
+`PrincipalDep` verifies the bearer JWT; never accept a tenant id from a header
+or request body. `AdminPrincipalDep` additionally requires the `admin` claim.
 
 ## Adding a model and migration
 
@@ -180,7 +186,10 @@ Then review the generated file against the existing style.
 
 - Tests run against real MySQL 8; SQLite is not supported by design.
 - `tests/conftest.py` ensures the test schema exists, runs `alembic upgrade
-  head`, and truncates tables between tests.
+  head`, and deletes all registered tables between tests in dependency order.
+- The Layer 02 suite covers the 25-entity schema, task lifecycle transitions,
+  AI execution separation, approval decisions/results, soft deletion, JSON
+  payloads, per-tenant uniqueness and API-level cross-tenant isolation.
 - Override the default test URL with `TEST_DATABASE_URL`.
 - Prefer API-level tests for contracts and repository tests for tenant
   isolation. Avoid mocks; the suite exercises real drivers and SQL.
@@ -196,7 +205,7 @@ Then review the generated file against the existing style.
 ### Before opening a pull request
 
 ```bash
-cd backend && .venv/bin/ruff check . && .venv/bin/python -m pytest
+cd backend && .venv/bin/ruff check . && .venv/bin/python -m pytest  # 83 tests
 cd frontend && npm run typecheck && npm test && npm run build
 ```
 
