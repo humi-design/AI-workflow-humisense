@@ -1,0 +1,550 @@
+"""Work intake, task lifecycle, AI execution and approval services."""
+
+from __future__ import annotations
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.errors import BadRequestError, ConflictError, NotFoundError
+from app.models.enums import (
+    AIExecutionStatus,
+    ApprovalStatus,
+    TaskStatus,
+    WorkItemPriority,
+    WorkItemStatus,
+)
+from app.models.integration import SourceEvent
+from app.models.work import AIExecution, Approval, Task, WorkItem
+from app.repositories.base import utcnow
+from app.repositories.integration import SourceEventRepository
+from app.repositories.work import (
+    AIExecutionRepository,
+    ApprovalRepository,
+    TaskRepository,
+    WorkItemRepository,
+)
+from app.schemas.integration import SourceEventWorkItemCreate
+from app.schemas.work import (
+    AIExecutionComplete,
+    AIExecutionCreate,
+    ApprovalCreate,
+    ApprovalDecision,
+    ApprovalResult,
+    TaskCreate,
+    TaskUpdate,
+    WorkItemCreate,
+    WorkItemUpdate,
+)
+from app.services.validation import (
+    require_ai_execution,
+    require_employee,
+    require_source_event,
+    require_task,
+    require_user,
+    require_work_item,
+)
+
+_TASK_TRANSITIONS: dict[TaskStatus, set[TaskStatus]] = {
+    TaskStatus.NEW: {TaskStatus.CLASSIFIED, TaskStatus.CANCELLED},
+    TaskStatus.CLASSIFIED: {TaskStatus.ASSIGNED, TaskStatus.CANCELLED},
+    TaskStatus.ASSIGNED: {
+        TaskStatus.AI_WORKING,
+        TaskStatus.EMPLOYEE_REQUIRED,
+        TaskStatus.AWAITING_APPROVAL,
+        TaskStatus.CANCELLED,
+    },
+    TaskStatus.AI_WORKING: {
+        TaskStatus.AI_PARTIALLY_COMPLETED,
+        TaskStatus.AI_COMPLETED,
+        TaskStatus.FAILED,
+        TaskStatus.CANCELLED,
+    },
+    TaskStatus.AI_PARTIALLY_COMPLETED: {
+        TaskStatus.AI_WORKING,
+        TaskStatus.EMPLOYEE_REQUIRED,
+        TaskStatus.AWAITING_APPROVAL,
+        TaskStatus.COMPLETED,
+        TaskStatus.FAILED,
+        TaskStatus.CANCELLED,
+    },
+    TaskStatus.AI_COMPLETED: {
+        TaskStatus.AWAITING_APPROVAL,
+        TaskStatus.COMPLETED,
+        TaskStatus.FAILED,
+        TaskStatus.CANCELLED,
+    },
+    TaskStatus.EMPLOYEE_REQUIRED: {
+        TaskStatus.ASSIGNED,
+        TaskStatus.AWAITING_APPROVAL,
+        TaskStatus.EXECUTING,
+        TaskStatus.COMPLETED,
+        TaskStatus.CANCELLED,
+    },
+    TaskStatus.AWAITING_APPROVAL: {
+        TaskStatus.APPROVED,
+        TaskStatus.REJECTED,
+        TaskStatus.CANCELLED,
+    },
+    TaskStatus.APPROVED: {
+        TaskStatus.EXECUTING,
+        TaskStatus.COMPLETED,
+        TaskStatus.CANCELLED,
+    },
+    TaskStatus.EXECUTING: {TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED},
+    TaskStatus.COMPLETED: set(),
+    TaskStatus.REJECTED: set(),
+    TaskStatus.FAILED: set(),
+    TaskStatus.CANCELLED: set(),
+}
+
+_TERMINAL_TASK_STATUSES = {
+    TaskStatus.COMPLETED,
+    TaskStatus.REJECTED,
+    TaskStatus.FAILED,
+    TaskStatus.CANCELLED,
+}
+
+
+class WorkItemService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+        self.repo = WorkItemRepository(session)
+        self.event_repo = SourceEventRepository(session)
+
+    async def create(self, *, organization_id: str, payload: WorkItemCreate) -> WorkItem:
+        existing = await self.repo.get_by_source(
+            organization_id=organization_id,
+            source=payload.source,
+            source_record_id=payload.source_record_id,
+        )
+        if existing is not None:
+            raise ConflictError("A work item already exists for this source record.")
+
+        source_event = await require_source_event(
+            self.session, organization_id=organization_id, event_id=payload.source_event_id
+        )
+        if source_event is not None and (
+            source_event.source != payload.source
+            or source_event.source_record_id != payload.source_record_id
+        ):
+            raise BadRequestError("The source event does not match the work item source.")
+
+        await require_employee(
+            self.session,
+            organization_id=organization_id,
+            employee_id=payload.assigned_employee_id,
+        )
+        await require_task(
+            self.session, organization_id=organization_id, task_id=payload.task_id
+        )
+        values = payload.model_dump()
+        return await self.repo.add(WorkItem(organization_id=organization_id, **values))
+
+    async def create_from_event(
+        self,
+        *,
+        organization_id: str,
+        event: SourceEvent,
+        payload: SourceEventWorkItemCreate,
+    ) -> WorkItem:
+        existing = await self.repo.get_by_source(
+            organization_id=organization_id,
+            source=event.source,
+            source_record_id=event.source_record_id,
+        )
+        if existing is not None:
+            return existing
+
+        await require_employee(
+            self.session,
+            organization_id=organization_id,
+            employee_id=payload.assigned_employee_id,
+        )
+        work_item = WorkItem(
+            organization_id=organization_id,
+            source=event.source,
+            source_record_id=event.source_record_id,
+            source_event_id=event.id,
+            title=payload.title or event.event_type,
+            description=payload.description,
+            sender_name=payload.sender_name,
+            sender_email=payload.sender_email,
+            assigned_employee_id=payload.assigned_employee_id,
+            priority=payload.priority,
+            category=payload.category,
+            due_at=payload.due_at,
+            metadata_json={"source_event_payload": event.payload},
+        )
+        created = await self.repo.add(work_item)
+        await self.event_repo.mark_processed(event)
+        return created
+
+    async def get_or_404(self, *, organization_id: str, work_item_id: str) -> WorkItem:
+        item = await self.repo.get(organization_id=organization_id, entity_id=work_item_id)
+        if item is None:
+            raise NotFoundError("The work item was not found.")
+        return item
+
+    async def list(
+        self,
+        *,
+        organization_id: str,
+        status: WorkItemStatus | None = None,
+        assigned_employee_id: str | None = None,
+        priority: WorkItemPriority | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[WorkItem]:
+        return await self.repo.list_filtered(
+            organization_id=organization_id,
+            status=status,
+            assigned_employee_id=assigned_employee_id,
+            priority=priority,
+            limit=limit,
+            offset=offset,
+        )
+
+    async def update(
+        self, *, organization_id: str, work_item_id: str, payload: WorkItemUpdate
+    ) -> WorkItem:
+        item = await self.get_or_404(organization_id=organization_id, work_item_id=work_item_id)
+        values = payload.model_dump(exclude_unset=True)
+        if "assigned_employee_id" in values:
+            await require_employee(
+                self.session,
+                organization_id=organization_id,
+                employee_id=values["assigned_employee_id"],
+            )
+        if "task_id" in values:
+            await require_task(
+                self.session, organization_id=organization_id, task_id=values["task_id"]
+            )
+        return await self.repo.update(item, values)
+
+    async def delete(self, *, organization_id: str, work_item_id: str) -> None:
+        item = await self.get_or_404(organization_id=organization_id, work_item_id=work_item_id)
+        await self.repo.soft_delete(item)
+
+
+class TaskService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+        self.repo = TaskRepository(session)
+
+    async def create(
+        self, *, organization_id: str, payload: TaskCreate, created_by_user_id: str
+    ) -> Task:
+        await require_user(
+            self.session, organization_id=organization_id, user_id=created_by_user_id
+        )
+        await require_employee(
+            self.session,
+            organization_id=organization_id,
+            employee_id=payload.assigned_employee_id,
+        )
+        await require_task(
+            self.session, organization_id=organization_id, task_id=payload.parent_task_id
+        )
+        work_item = await require_work_item(
+            self.session, organization_id=organization_id, work_item_id=payload.work_item_id
+        )
+        if work_item is not None and work_item.task_id is not None:
+            raise ConflictError("The work item is already linked to a task.")
+
+        values = payload.model_dump(exclude={"work_item_id"})
+        task = await self.repo.add(
+            Task(
+                organization_id=organization_id,
+                created_by_user_id=created_by_user_id,
+                **values,
+            )
+        )
+        if work_item is not None:
+            work_item.task_id = task.id
+            if work_item.status == WorkItemStatus.NEW:
+                work_item.status = WorkItemStatus.TRIAGED
+            await self.session.flush()
+        return task
+
+    async def get_or_404(self, *, organization_id: str, task_id: str) -> Task:
+        task = await self.repo.get(organization_id=organization_id, entity_id=task_id)
+        if task is None:
+            raise NotFoundError("The task was not found.")
+        return task
+
+    async def list(
+        self,
+        *,
+        organization_id: str,
+        status: TaskStatus | None = None,
+        assigned_employee_id: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[Task]:
+        return await self.repo.list_filtered(
+            organization_id=organization_id,
+            status=status,
+            assigned_employee_id=assigned_employee_id,
+            limit=limit,
+            offset=offset,
+        )
+
+    async def update(
+        self, *, organization_id: str, task_id: str, payload: TaskUpdate
+    ) -> Task:
+        task = await self.get_or_404(organization_id=organization_id, task_id=task_id)
+        values = payload.model_dump(exclude_unset=True)
+        if "assigned_employee_id" in values:
+            await require_employee(
+                self.session,
+                organization_id=organization_id,
+                employee_id=values["assigned_employee_id"],
+            )
+        return await self.repo.update(task, values)
+
+    async def transition(
+        self, *, organization_id: str, task_id: str, status: TaskStatus
+    ) -> Task:
+        task = await self.get_or_404(organization_id=organization_id, task_id=task_id)
+        return await self._transition(task, status)
+
+    async def _transition(self, task: Task, status: TaskStatus) -> Task:
+        if task.status == status:
+            return task
+        allowed = _TASK_TRANSITIONS.get(task.status, set())
+        if status not in allowed:
+            raise ConflictError(
+                f"Cannot move task from {task.status.value} to {status.value}.",
+                details={"from": task.status.value, "to": status.value},
+            )
+        task.status = status
+        if status in {TaskStatus.AI_WORKING, TaskStatus.EXECUTING} and task.started_at is None:
+            task.started_at = utcnow()
+        if status in _TERMINAL_TASK_STATUSES:
+            task.completed_at = utcnow()
+        await self.session.flush()
+        await self.session.refresh(task)
+        return task
+
+    async def delete(self, *, organization_id: str, task_id: str) -> None:
+        task = await self.get_or_404(organization_id=organization_id, task_id=task_id)
+        await self.repo.soft_delete(task)
+
+
+class AIExecutionService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+        self.repo = AIExecutionRepository(session)
+        self.task_service = TaskService(session)
+
+    async def start(
+        self, *, organization_id: str, task_id: str, payload: AIExecutionCreate
+    ) -> AIExecution:
+        task = await self.task_service.get_or_404(
+            organization_id=organization_id, task_id=task_id
+        )
+        if task.status in _TERMINAL_TASK_STATUSES:
+            raise ConflictError("AI execution cannot start for a closed task.")
+
+        attempts = await self.repo.list_for_task(
+            organization_id=organization_id, task_id=task_id
+        )
+        execution = await self.repo.add(
+            AIExecution(
+                organization_id=organization_id,
+                task_id=task_id,
+                provider=payload.provider,
+                model=payload.model,
+                execution_type=payload.execution_type,
+                status=AIExecutionStatus.RUNNING,
+                attempt=len(attempts) + 1,
+                input_summary=payload.input_summary,
+                trace_id=payload.trace_id,
+                started_at=utcnow(),
+                metadata_json=payload.metadata_json,
+            )
+        )
+        await self.task_service._transition(task, TaskStatus.AI_WORKING)
+        return execution
+
+    async def complete(
+        self, *, organization_id: str, execution_id: str, payload: AIExecutionComplete
+    ) -> AIExecution:
+        if payload.status not in {
+            AIExecutionStatus.SUCCEEDED,
+            AIExecutionStatus.FAILED,
+            AIExecutionStatus.CANCELLED,
+        }:
+            raise BadRequestError(
+                "Execution can only complete as succeeded, failed or cancelled."
+            )
+
+        execution = await self.repo.get(
+            organization_id=organization_id, entity_id=execution_id
+        )
+        if execution is None:
+            raise NotFoundError("The AI execution was not found.")
+        if execution.status in {
+            AIExecutionStatus.SUCCEEDED,
+            AIExecutionStatus.FAILED,
+            AIExecutionStatus.CANCELLED,
+        }:
+            raise ConflictError("The AI execution is already closed.")
+
+        execution.status = payload.status
+        execution.output_summary = payload.output_summary
+        execution.prompt_tokens = payload.prompt_tokens
+        execution.completion_tokens = payload.completion_tokens
+        execution.cost_micros = payload.cost_micros
+        execution.error_code = payload.error_code
+        execution.error_message = payload.error_message
+        execution.completed_at = utcnow()
+        if payload.metadata_json is not None:
+            execution.metadata_json = payload.metadata_json
+        await self.session.flush()
+
+        task = await self.task_service.get_or_404(
+            organization_id=organization_id, task_id=execution.task_id
+        )
+        target = {
+            AIExecutionStatus.SUCCEEDED: TaskStatus.AI_COMPLETED,
+            AIExecutionStatus.FAILED: TaskStatus.FAILED,
+            AIExecutionStatus.CANCELLED: TaskStatus.CANCELLED,
+        }[payload.status]
+        await self.task_service._transition(task, target)
+        await self.session.refresh(execution)
+        return execution
+
+    async def list_for_task(
+        self, *, organization_id: str, task_id: str
+    ) -> list[AIExecution]:
+        await self.task_service.get_or_404(organization_id=organization_id, task_id=task_id)
+        return await self.repo.list_for_task(organization_id=organization_id, task_id=task_id)
+
+
+class ApprovalService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+        self.repo = ApprovalRepository(session)
+        self.task_service = TaskService(session)
+
+    async def create(
+        self,
+        *,
+        organization_id: str,
+        task_id: str,
+        payload: ApprovalCreate,
+        requested_by_user_id: str,
+    ) -> Approval:
+        task = await self.task_service.get_or_404(
+            organization_id=organization_id, task_id=task_id
+        )
+        await require_user(
+            self.session,
+            organization_id=organization_id,
+            user_id=requested_by_user_id,
+        )
+        execution = await require_ai_execution(
+            self.session,
+            organization_id=organization_id,
+            execution_id=payload.ai_execution_id,
+        )
+        if execution is not None and execution.task_id != task.id:
+            raise BadRequestError("The AI execution belongs to a different task.")
+
+        approval = await self.repo.add(
+            Approval(
+                organization_id=organization_id,
+                task_id=task_id,
+                ai_execution_id=payload.ai_execution_id,
+                requested_by_user_id=requested_by_user_id,
+                proposed_action=payload.proposed_action,
+                target_type=payload.target_type,
+                target_id=payload.target_id,
+                change_summary=payload.change_summary,
+                payload=payload.payload,
+            )
+        )
+        await self.task_service._transition(task, TaskStatus.AWAITING_APPROVAL)
+        return approval
+
+    async def get_or_404(self, *, organization_id: str, approval_id: str) -> Approval:
+        approval = await self.repo.get(organization_id=organization_id, entity_id=approval_id)
+        if approval is None:
+            raise NotFoundError("The approval was not found.")
+        return approval
+
+    async def list(
+        self,
+        *,
+        organization_id: str,
+        status: ApprovalStatus | None = None,
+        task_id: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[Approval]:
+        return await self.repo.list_filtered(
+            organization_id=organization_id,
+            status=status,
+            task_id=task_id,
+            limit=limit,
+            offset=offset,
+        )
+
+    async def decide(
+        self,
+        *,
+        organization_id: str,
+        approval_id: str,
+        payload: ApprovalDecision,
+        decided_by_user_id: str,
+    ) -> Approval:
+        if payload.status not in {ApprovalStatus.APPROVED, ApprovalStatus.REJECTED}:
+            raise BadRequestError("An approval can only be approved or rejected.")
+
+        approval = await self.get_or_404(
+            organization_id=organization_id, approval_id=approval_id
+        )
+        if approval.status != ApprovalStatus.PENDING:
+            raise ConflictError("The approval has already been decided.")
+        await require_user(
+            self.session,
+            organization_id=organization_id,
+            user_id=decided_by_user_id,
+        )
+
+        approval.status = payload.status
+        approval.decided_by_user_id = decided_by_user_id
+        approval.decided_at = utcnow()
+        approval.decision_note = payload.decision_note
+        await self.session.flush()
+
+        task = await self.task_service.get_or_404(
+            organization_id=organization_id, task_id=approval.task_id
+        )
+        target = (
+            TaskStatus.APPROVED
+            if payload.status == ApprovalStatus.APPROVED
+            else TaskStatus.REJECTED
+        )
+        await self.task_service._transition(task, target)
+        await self.session.refresh(approval)
+        return approval
+
+    async def record_result(
+        self,
+        *,
+        organization_id: str,
+        approval_id: str,
+        payload: ApprovalResult,
+    ) -> Approval:
+        approval = await self.get_or_404(
+            organization_id=organization_id, approval_id=approval_id
+        )
+        if approval.status != ApprovalStatus.APPROVED:
+            raise ConflictError("Only an approved action can record an execution result.")
+        approval.execution_result = payload.execution_result
+        approval.verification_result = payload.verification_result
+        approval.executed_at = utcnow()
+        await self.session.flush()
+        await self.session.refresh(approval)
+        return approval

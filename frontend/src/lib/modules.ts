@@ -1,0 +1,18 @@
+export const FALLBACK_MODULES = [
+  "api",
+  "core",
+  "database",
+  "models",
+  "schemas",
+  "repositories",
+  "services",
+  "security",
+  "connectors",
+  "intelligence",
+  "llm",
+  "ml",
+  "agents",
+  "workflows",
+  "memory",
+  "tasks",
+] as const;

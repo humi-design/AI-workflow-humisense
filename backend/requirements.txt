@@ -1,0 +1,14 @@
+# Runtime dependencies for the Humisense Brain API.
+# Kept in requirements.txt because cPanel "Setup Python App" installs from it.
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.32,<1.0
+pydantic>=2.9,<3.0
+pydantic-settings>=2.6,<3.0
+email-validator>=2.2,<3.0
+sqlalchemy[asyncio]>=2.0.36,<3.0
+alembic>=1.14,<2.0
+aiomysql>=0.2.0,<1.0
+pymysql[rsa]>=1.1,<2.0
+pwdlib[argon2]>=0.2,<1.0
+pyjwt>=2.10,<3.0
+a2wsgi>=1.10,<2.0
