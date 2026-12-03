@@ -7,10 +7,11 @@ console, a hardened FastAPI service, MySQL 8 persistence with migrations, a
 provider-independent LLM gateway, and a deployment shape that fits a
 cPanel-style host.
 
-This release establishes the platform layer and the Layer 02 core data
-foundation: 25 tenant-scoped entities for industrial operations, work intake,
-AI activity, approvals, connected systems, telemetry and knowledge. It contains
-no fake authentication and no seeded credentials.
+This release establishes the platform layer, the Layer 02 core data
+foundation (25 tenant-scoped entities for industrial operations, work intake,
+AI activity, approvals, connected systems, telemetry and knowledge), and the
+first complete React operating shell. It contains no fake authentication and
+no seeded credentials.
 
 ## Stack
 
@@ -138,6 +139,26 @@ curl http://127.0.0.1:5173/api/v1/health
 Interactive API documentation is available at `http://127.0.0.1:8000/docs`
 when `ENABLE_DOCS=true`.
 
+## Frontend console
+
+The console is a Vite + React + TypeScript SPA with a persistent operating
+shell:
+
+| Route | Surface |
+| --- | --- |
+| `/` | Morning briefing, today's work, approvals, line health and agent activity |
+| `/inbox` | Unified work queue with search, source/status/priority filters and manual capture |
+| `/production` | Asset hierarchy, line health, anomalies and shift output |
+| `/copilot` | Grounded industrial copilot conversation with visible context and guardrails |
+| `/workforce` | Agent roster, capacity and governance boundaries |
+| `/companion` | Full-page companion conversation |
+| `/settings` | Organization, access, connections, notifications, appearance and platform health |
+
+Without a session token, domain surfaces use explicitly labelled demo fixtures.
+Health and service metadata are always read from the API. When a valid session
+token exists, the same screens read tenant-scoped API data; the shell never
+trusts an organization id from a request header.
+
 ## Manual database setup
 
 If you are not using Docker, run these statements as a MySQL administrator.
@@ -199,7 +220,7 @@ cd backend && .venv/bin/python -m pytest
 # Backend lint.
 cd backend && .venv/bin/ruff check .
 
-# Frontend: 22 tests (Vitest + Testing Library, real HTTP server for the client).
+# Frontend: 25 tests (Vitest + Testing Library, real HTTP server for the client).
 cd frontend && npm test
 
 # Frontend typecheck and production build.
@@ -215,7 +236,7 @@ Quality gate checklist for this layer:
 | MySQL connectivity | `curl -i localhost:8000/api/v1/health/ready` | `200`, `database.status=ok` |
 | Alembic migrations | `cd backend && alembic upgrade head` | reaches head |
 | Health endpoint | `curl localhost:8000/api/v1/health/live` | `200` |
-| Tests pass | `pytest` and `npm test` | 83 + 22 passing |
+| Tests pass | `pytest` and `npm test` | 83 + 25 passing |
 | README setup | follow this document | reproducible |
 
 ## API surface
@@ -405,7 +426,8 @@ same environment variables and serve `frontend/dist` as static files.
 ## Current limitations
 
 - Authentication and user management endpoints are not implemented. Only
-  primitives exist; data routes need a token from the future auth slice.
+  primitives exist; data routes need a token from the future auth slice. The
+  console therefore runs in labelled demo mode until sign-in lands.
 - LLM providers validate configuration but do not call vendor APIs yet.
 - Connectors, intelligence, ML, agents, workflows and memory are contracts.
 - Audit events are persisted and readable, but write-side audit calls are

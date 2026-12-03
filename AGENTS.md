@@ -19,7 +19,7 @@ docker compose up -d mysql
 cd backend && .venv/bin/python -m pytest          # 83 tests, real MySQL
 cd backend && .venv/bin/ruff check .
 cd backend && .venv/bin/alembic upgrade head
-cd frontend && npm test                           # 22 tests
+cd frontend && npm test                           # 25 tests
 cd frontend && npm run build
 ```
 
@@ -34,7 +34,7 @@ cd frontend && npm run build
   required. Async SQLAlchemy requires `sqlalchemy[asyncio]` (greenlet).
 - Tests use a real MySQL schema (`humisense_test`), run Alembic automatically,
   and delete all registered tables between tests. Override with
-  `TEST_DATABASE_URL`. The suite is 83 backend + 22 frontend tests.
+  `TEST_DATABASE_URL`. The suite is 83 backend + 25 frontend tests.
 - MySQL cannot drop an index that backs a foreign key; the Layer 02 migration
   disables FK checks while dropping tables during downgrade.
 - Tenant IDs are never read from headers. Data routes use `PrincipalDep`
@@ -49,5 +49,10 @@ cd frontend && npm run build
   `get_principal` dependency.
 - Frontend API base URL is `VITE_API_BASE_URL` (default `/api/v1`); Vite proxies
   `/api` to port 8000 in development. `npm run build` runs `tsc -b` first.
+- The console shell lives in `src/components/layout` and `src/components/shell`;
+  routes are `/`, `/inbox`, `/production`, `/copilot`, `/workforce`,
+  `/companion`, `/settings`. Domain screens fall back to labelled demo fixtures
+  when no access token is present; health/meta always use the live API. Never
+  add an organization header or fake sign-in.
 - `Makefile` targets wrap the common workflows (`make help`).
 - cPanel deployment uses `backend/passenger_wsgi.py` with `a2wsgi`.

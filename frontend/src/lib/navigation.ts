@@ -1,0 +1,92 @@
+import {
+  Factory,
+  House,
+  Inbox,
+  MessageSquareText,
+  ScanLine,
+  Settings2,
+  UsersRound,
+  type LucideIcon,
+} from "lucide-react";
+
+export interface NavItem {
+  to: string;
+  label: string;
+  description: string;
+  icon: LucideIcon;
+  end?: boolean;
+}
+
+export interface NavSection {
+  label: string;
+  items: NavItem[];
+}
+
+export const NAV_SECTIONS: NavSection[] = [
+  {
+    label: "Workspace",
+    items: [
+      {
+        to: "/",
+        label: "Home",
+        description: "Today's work, approvals and plant pulse.",
+        icon: House,
+        end: true,
+      },
+      {
+        to: "/inbox",
+        label: "Unified Inbox",
+        description: "Every incoming signal in one operating queue.",
+        icon: Inbox,
+      },
+      {
+        to: "/production",
+        label: "Production",
+        description: "Lines, assets, output and anomalies.",
+        icon: Factory,
+      },
+    ],
+  },
+  {
+    label: "Intelligence",
+    items: [
+      {
+        to: "/copilot",
+        label: "Industrial Copilot",
+        description: "Ask grounded questions about the operation.",
+        icon: ScanLine,
+      },
+      {
+        to: "/workforce",
+        label: "AI Workforce",
+        description: "Agent roster, capacity and governance.",
+        icon: UsersRound,
+      },
+      {
+        to: "/companion",
+        label: "AI Companion",
+        description: "A personal briefing across the workspace.",
+        icon: MessageSquareText,
+      },
+    ],
+  },
+  {
+    label: "System",
+    items: [
+      {
+        to: "/settings",
+        label: "Settings",
+        description: "Organization, access, connections and platform health.",
+        icon: Settings2,
+      },
+    ],
+  },
+];
+
+export const NAV_ITEMS = NAV_SECTIONS.flatMap((section) => section.items);
+
+export function navItemForPath(pathname: string): NavItem | undefined {
+  return NAV_ITEMS.find((item) =>
+    item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`),
+  );
+}
