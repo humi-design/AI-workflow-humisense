@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.v1.router import api_router
+from app.connectors.bootstrap import build_connector_registry
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
@@ -82,6 +83,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings=settings,
         started_at=started_at,
     )
+    app.state.connector_registry = build_connector_registry()
 
     register_exception_handlers(app)
 

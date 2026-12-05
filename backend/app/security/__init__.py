@@ -10,11 +10,13 @@ from app.security.context import (
     Principal,
     ensure_organization_access,
 )
+from app.security.credentials import CredentialCipher
 from app.security.passwords import hash_password, verify_password
 from app.security.tokens import TokenPayload, create_access_token, decode_access_token
 
 __all__ = [
     "UNTRUSTED_TENANT_HEADERS",
+    "CredentialCipher",
     "Principal",
     "TokenPayload",
     "create_access_token",

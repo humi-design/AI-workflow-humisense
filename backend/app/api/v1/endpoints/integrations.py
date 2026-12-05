@@ -1,4 +1,4 @@
-"""Connector, account and source-event routes."""
+"""Connected account and source-event routes."""
 
 from __future__ import annotations
 
@@ -8,8 +8,6 @@ from app.api.deps import DbSessionDep, PrincipalDep
 from app.schemas.integration import (
     ConnectedAccountCreate,
     ConnectedAccountRead,
-    ConnectorCreate,
-    ConnectorRead,
     SourceEventCreate,
     SourceEventRead,
     SourceEventWorkItemCreate,
@@ -18,46 +16,6 @@ from app.schemas.work import WorkItemRead
 from app.services.integration import IntegrationService
 
 router = APIRouter(tags=["integrations"])
-
-
-@router.post(
-    "/connectors",
-    response_model=ConnectorRead,
-    status_code=status.HTTP_201_CREATED,
-    summary="Create a connector",
-)
-async def create_connector(
-    payload: ConnectorCreate, principal: PrincipalDep, session: DbSessionDep
-) -> ConnectorRead:
-    connector = await IntegrationService(session).create_connector(
-        organization_id=principal.organization_id, payload=payload
-    )
-    return ConnectorRead.model_validate(connector)
-
-
-@router.get("/connectors", response_model=list[ConnectorRead], summary="List connectors")
-async def list_connectors(
-    principal: PrincipalDep,
-    session: DbSessionDep,
-    limit: int = Query(default=50, ge=1, le=200),
-    offset: int = Query(default=0, ge=0),
-) -> list[ConnectorRead]:
-    connectors = await IntegrationService(session).list_connectors(
-        organization_id=principal.organization_id, limit=limit, offset=offset
-    )
-    return [ConnectorRead.model_validate(item) for item in connectors]
-
-
-@router.get(
-    "/connectors/{connector_id}", response_model=ConnectorRead, summary="Get a connector"
-)
-async def get_connector(
-    connector_id: str, principal: PrincipalDep, session: DbSessionDep
-) -> ConnectorRead:
-    connector = await IntegrationService(session).get_connector(
-        organization_id=principal.organization_id, connector_id=connector_id
-    )
-    return ConnectorRead.model_validate(connector)
 
 
 @router.post(

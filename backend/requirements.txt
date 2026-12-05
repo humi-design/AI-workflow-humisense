@@ -11,4 +11,6 @@ aiomysql>=0.2.0,<1.0
 pymysql[rsa]>=1.1,<2.0
 pwdlib[argon2]>=0.2,<1.0
 pyjwt>=2.10,<3.0
+python-multipart>=0.0.18,<1.0
+cryptography>=43,<52
 a2wsgi>=1.10,<2.0

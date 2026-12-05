@@ -20,6 +20,7 @@ from app.models.industrial import (
     Recommendation,
     SensorReading,
 )
+from app.models.ingestion import ConnectorDelivery, ConnectorQuarantine, ConnectorRun
 from app.models.integration import ConnectedAccount, Connector, SourceEvent
 from app.models.operations import AuditEvent, Notification
 from app.models.organization import Organization
@@ -34,6 +35,9 @@ __all__ = [
     "AuditEvent",
     "ConnectedAccount",
     "Connector",
+    "ConnectorDelivery",
+    "ConnectorQuarantine",
+    "ConnectorRun",
     "Conversation",
     "Department",
     "Document",

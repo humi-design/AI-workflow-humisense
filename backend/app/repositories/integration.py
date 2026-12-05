@@ -22,6 +22,13 @@ class ConnectorRepository(BaseRepository[Connector]):
         )
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
+    async def get_by_webhook_key(self, *, webhook_key: str) -> Connector | None:
+        stmt = select(Connector).where(
+            Connector.webhook_key == webhook_key,
+            Connector.deleted_at.is_(None),
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
     async def create(
         self,
         *,
@@ -32,6 +39,10 @@ class ConnectorRepository(BaseRepository[Connector]):
         description: str | None = None,
         config: dict[str, Any] | None = None,
         credentials_ref: str | None = None,
+        credentials_encrypted: str | None = None,
+        webhook_key: str | None = None,
+        webhook_secret_encrypted: str | None = None,
+        webhook_enabled: bool = False,
         is_active: bool = True,
         metadata_json: dict[str, Any] | None = None,
     ) -> Connector:
@@ -44,6 +55,10 @@ class ConnectorRepository(BaseRepository[Connector]):
                 description=description,
                 config=config or {},
                 credentials_ref=credentials_ref,
+                credentials_encrypted=credentials_encrypted,
+                webhook_key=webhook_key,
+                webhook_secret_encrypted=webhook_secret_encrypted,
+                webhook_enabled=webhook_enabled,
                 is_active=is_active,
                 metadata_json=metadata_json or {},
             )

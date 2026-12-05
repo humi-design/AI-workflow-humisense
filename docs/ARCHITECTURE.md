@@ -6,10 +6,11 @@ Humisense Brain is the operating layer for industrial AI: it connects plant and
 enterprise systems, turns signals into insight, coordinates agents and
 workflows, and preserves organizational memory.
 
-This document describes the platform architecture and the Layer 02 core data
-foundation. Capability modules (`connectors`, `intelligence`, `ml`, `agents`,
-`workflows`, `memory`) remain contracts; the data model below is what
-subsequent layers build on.
+This document describes the platform architecture, the Layer 02 core data
+foundation and the Layer 04 connector platform. `connectors` now has a shared
+registry and ingestion pipeline plus operational CSV and signed-webhook
+adapters; `intelligence`, `ml`, `agents`, `workflows` and `memory` remain
+contracts.
 
 ## System context
 
@@ -61,7 +62,7 @@ without rewriting callers.
 | `app/models` | Domain data | SQLAlchemy models and mixins |
 | `app/database` | Infrastructure | Async engine, session factory, base |
 | `app/security` | Cross-cutting | Hashing, JWT, explicit principal |
-| `app/connectors` | Integration | Industrial and enterprise adapters |
+| `app/connectors` | Integration | Connector contracts, registry, adapters, config models |
 | `app/intelligence` | Domain | Insight generation |
 | `app/llm` | AI | Provider-neutral gateway |
 | `app/ml` | Data science | Models and feature pipelines |
@@ -147,7 +148,7 @@ tenant-scoped.
 | --- | --- |
 | Tenancy and access | `organizations`, `users`, `roles`, `permissions`, `role_permissions`, `user_roles` |
 | People | `departments`, `employees` |
-| Integration | `connectors`, `connected_accounts`, `source_events` |
+| Integration | `connectors`, `connected_accounts`, `source_events`, `connector_runs`, `connector_deliveries`, `connector_quarantines` |
 | Work and AI | `work_items`, `tasks`, `ai_executions`, `approvals` |
 | Collaboration | `conversations`, `messages`, `documents`, `knowledge_records` |
 | Industrial | `production_lines`, `machines`, `industrial_tags`, `sensor_readings`, `anomalies`, `recommendations` |
@@ -310,8 +311,29 @@ without Node.js.
    inward, do not import `api`.
 4. **New LLM provider**: implement `LLMProvider`, register it in
    `app/llm/registry.py`, add settings and tests.
-5. **New connector**: implement `Connector`, register it at startup, and pass a
-   `ConnectorContext` carrying the organization id.
+5. **New connector**: subclass `ConnectorDefinition`, register it in
+   `app/connectors/bootstrap.py`, and read tenant values from `ConnectorContext`.
+   Do not bypass `ConnectorIngestionService` for delivery idempotency,
+   quarantine or retries.
+
+## Connector ingestion flow
+
+```
+CSV upload / signed webhook / future poll
+  → connector receive() or fetch()
+  → RawRecord[]
+  → normalize() → NormalizedRecord
+  → validate()
+  → delivery identity (tenant + connector + source + event + record id)
+  → source event (unique per tenant)
+  → optional work item
+  → run counters, connector health, audit event
+```
+
+Failures split into data errors (quarantine immediately) and transient errors
+(exponential backoff, then quarantine). The `connector-retry` cron task
+replays due deliveries. The public webhook path authenticates the raw body with
+an HMAC secret; no bearer token or tenant header is accepted there.
 
 ## Constraints
 

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 
+from app.connectors.bootstrap import build_connector_registry
+from app.services.ingestion import ConnectorIngestionService
 from app.tasks.registry import TaskContext, register_task
 
 logger = logging.getLogger(__name__)
@@ -15,4 +17,22 @@ async def check_database(context: TaskContext) -> None:
     context.logger.info(
         "task_completed",
         extra={"event": "task_completed", "task": "db-check"},
+    )
+
+
+@register_task(
+    "connector-retry",
+    "Retry failed connector deliveries that are due and quarantine exhausted ones.",
+)
+async def retry_connector_deliveries(context: TaskContext) -> None:
+    registry = build_connector_registry()
+    async with context.database.session_factory()() as session:
+        service = ConnectorIngestionService(
+            session, settings=context.settings, registry=registry
+        )
+        retried = await service.retry_due(limit=200)
+        await session.commit()
+    context.logger.info(
+        "task_completed",
+        extra={"event": "task_completed", "task": "connector-retry", "retried": retried},
     )

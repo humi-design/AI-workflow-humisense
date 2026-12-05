@@ -155,6 +155,7 @@ backend so `.env` and imports resolve:
 
 ```cron
 */5 * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run db-check >> /home/USER/logs/humisense-tasks.log 2>&1
+*/10 * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run connector-retry >> /home/USER/logs/humisense-tasks.log 2>&1
 ```
 
 List available tasks:

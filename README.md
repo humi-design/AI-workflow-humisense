@@ -9,9 +9,11 @@ cPanel-style host.
 
 This release establishes the platform layer, the Layer 02 core data
 foundation (25 tenant-scoped entities for industrial operations, work intake,
-AI activity, approvals, connected systems, telemetry and knowledge), and the
-first complete React operating shell. It contains no fake authentication and
-no seeded credentials.
+AI activity, approvals, connected systems, telemetry and knowledge), the React
+operating shell, and the Layer 04 connector platform. CSV upload and signed
+webhooks are operational; Email, Microsoft Teams, Slack, WhatsApp Business,
+Canary Labs, ERP, CRM, custom manufacturing, REST, OPC-UA, MQTT and generic
+adapters are prepared interfaces. It contains no fake authentication and no seeded credentials.
 
 ## Stack
 
@@ -38,7 +40,7 @@ no seeded credentials.
 │   │   ├── repositories/    organization-scoped data access
 │   │   ├── services/        business services
 │   │   ├── security/        password, JWT and tenant primitives
-│   │   ├── connectors/      external system contracts (scaffold)
+│   │   ├── connectors/      connector contracts, registry, CSV and webhook adapters
 │   │   ├── intelligence/    insight engine contracts (scaffold)
 │   │   ├── llm/             provider-independent LLM gateway
 │   │   ├── ml/              model contracts (scaffold)
@@ -214,7 +216,7 @@ recommendations, audit events, notifications and knowledge records.
 ## Tests and quality gates
 
 ```bash
-# Backend: 83 tests against real MySQL 8 (schema is migrated automatically).
+# Backend: 91 tests against real MySQL 8 (schema is migrated automatically).
 cd backend && .venv/bin/python -m pytest
 
 # Backend lint.
@@ -236,7 +238,7 @@ Quality gate checklist for this layer:
 | MySQL connectivity | `curl -i localhost:8000/api/v1/health/ready` | `200`, `database.status=ok` |
 | Alembic migrations | `cd backend && alembic upgrade head` | reaches head |
 | Health endpoint | `curl localhost:8000/api/v1/health/live` | `200` |
-| Tests pass | `pytest` and `npm test` | 83 + 25 passing |
+| Tests pass | `pytest` and `npm test` | 91 + 25 passing |
 | README setup | follow this document | reproducible |
 
 ## API surface
@@ -259,7 +261,16 @@ Quality gate checklist for this layer:
 | `POST` | `/api/v1/approvals/{id}/decision` | Approve or reject |
 | `POST` | `/api/v1/approvals/{id}/result` | Record execution/verification result |
 | `GET/POST` | `/api/v1/departments`, `/api/v1/employees` | People directory |
-| `GET/POST` | `/api/v1/connectors`, `/api/v1/connected-accounts` | Connected systems |
+| `GET/POST` | `/api/v1/connectors` | Connector lifecycle and configuration |
+| `GET` | `/api/v1/connectors/catalog` | Supported connector definitions and readiness |
+| `POST` | `/api/v1/connectors/{id}/connect`, `/disconnect`, `/test` | Authenticate, disconnect or test |
+| `POST` | `/api/v1/connectors/{id}/csv` | Upload CSV rows into the ingestion pipeline |
+| `POST` | `/api/v1/connectors/{id}/sync` | Poll an operational connector |
+| `POST` | `/api/v1/webhooks/{webhook_key}` | Public HMAC-signed webhook receiver |
+| `GET` | `/api/v1/connectors/{id}/health` | Connector health and quarantine count |
+| `GET` | `/api/v1/connectors/{id}/runs`, `/deliveries`, `/quarantine` | Delivery history |
+| `POST` | `/api/v1/connectors/{id}/quarantine/{qid}/retry`, `/discard` | Replay or dismiss a bad record |
+| `GET/POST` | `/api/v1/connected-accounts` | Connected system accounts |
 | `GET/POST` | `/api/v1/source-events` | Idempotent inbound events |
 | `POST` | `/api/v1/source-events/{id}/work-item` | Convert an event to work |
 | `GET/POST` | `/api/v1/conversations`, `/api/v1/documents` | Collaboration records |
@@ -273,9 +284,10 @@ Quality gate checklist for this layer:
 | `GET/POST` | `/api/v1/roles`, `/api/v1/permissions` | Access catalogue (tenant admin; global permissions need `superadmin`) |
 | `GET` | `/docs` | OpenAPI UI (when enabled) |
 
-Every path except `/`, health, meta and docs requires
-`Authorization: Bearer <JWT>`. The organization is read from the verified token;
-`X-Organization-Id` and similar headers are ignored.
+Every path except `/`, health, meta, docs, the static connector catalog and
+the HMAC-authenticated webhook receiver requires `Authorization: Bearer <JWT>`.
+The organization is read from the verified token; `X-Organization-Id` and
+similar headers are ignored.
 
 Errors always use one envelope:
 
@@ -337,6 +349,63 @@ All data routes are tenant-scoped from a verified JWT. There is no login
 endpoint yet, so tokens must be issued by the authentication slice when it
 lands; tests issue signed tokens directly.
 
+## Connector platform (Layer 04)
+
+Every source implements the same stateless contract in
+`backend/app/connectors/base.py`:
+
+```text
+validate_config → connect/authenticate → receive | fetch → normalize
+                → validate → delivery identity → source event → work item
+```
+
+- **Registry**: `build_connector_registry()` registers one definition per
+  connector type at startup. `GET /connectors/catalog` reports which adapters
+  are operational and which are prepared.
+- **Operational today**: `csv` (tenant-scoped file upload with configurable
+  field mapping) and `webhook` (unguessable URL key plus HMAC-SHA256 signature
+  over the raw body, replay window and JSON validation).
+- **Prepared interfaces**: `email`, `teams`, `slack`, `whatsapp_business`,
+  `canary`, `erp`, `crm`, `custom`, `rest`, `opcua`, `mqtt` and `other`. They
+  define configuration and credential fields but return `501` until a real
+  vendor adapter is built and tested.
+- **Credentials**: connector credentials and webhook secrets are encrypted with
+  Fernet before persistence and are never returned by an API response. Set
+  `CONNECTOR_ENCRYPTION_KEY` in production; otherwise the key is derived from
+  `SECRET_KEY`.
+- **Idempotency**: each delivery has a deterministic key and a tenant-scoped
+  unique constraint. Replaying the same CSV or webhook event returns
+  `records_duplicate` and does not create a second source event.
+- **Quarantine**: malformed rows are persisted with their payload and error,
+  not dropped. Operators can retry or discard them through the API.
+- **Retries**: transient failures use exponential backoff. Run
+  `python -m app.tasks.cli run connector-retry` from cron to replay due
+  deliveries and quarantine exhausted ones.
+- **Tenant isolation**: connector lookup, runs, deliveries, quarantine and
+  source events all carry `organization_id`. The public webhook endpoint is
+  the only unauthenticated data path, and it authenticates the request with the
+  connector's HMAC secret.
+
+Example CSV upload:
+
+```bash
+curl -X POST "http://127.0.0.1:8000/api/v1/connectors/$CONNECTOR_ID/csv" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -F "file=@work.csv;type=text/csv"
+```
+
+Example webhook signature:
+
+```bash
+BODY='{"id":"evt-1","title":"Line stopped"}'
+SIGNATURE=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$WEBHOOK_SECRET" -hex | sed 's/^.* //')
+curl -X POST "$WEBHOOK_URL" \
+  -H "Content-Type: application/json" \
+  -H "X-Humisense-Signature: sha256=$SIGNATURE" \
+  -H "X-Humisense-Timestamp: $(date +%s)" \
+  --data "$BODY"
+```
+
 ## Configuration
 
 Settings live in `backend/app/core/config.py` and are validated at startup.
@@ -345,6 +414,7 @@ Settings live in `backend/app/core/config.py` and are validated at startup.
 | Variable | Required | Notes |
 | --- | --- | --- |
 | `SECRET_KEY` | yes | At least 32 characters. Generate with `secrets.token_urlsafe(48)` |
+| `CONNECTOR_ENCRYPTION_KEY` | no | Optional dedicated key for connector credentials; falls back to `SECRET_KEY` |
 | `DATABASE_URL` | yes | Must be `mysql+aiomysql://...` targeting MySQL 8 |
 | `ENVIRONMENT` | no | `local`, `test`, `staging`, `production` |
 | `DEBUG` | no | Must be `false` in production |
@@ -371,7 +441,7 @@ origins and wildcard allowed hosts are rejected when `ENVIRONMENT=production`.
 | `repositories` | Organization-scoped queries |
 | `services` | Business logic and orchestration |
 | `security` | Argon2 hashing, JWT, explicit tenant context |
-| `connectors` | Industrial and enterprise system adapters |
+| `connectors` | Connector registry, credential encryption, CSV/webhook ingestion, quarantine and retries |
 | `intelligence` | Domain insight engines |
 | `llm` | Provider-neutral model gateway |
 | `ml` | Feature and model runtime |
@@ -380,8 +450,9 @@ origins and wildcard allowed hosts are rejected when `ENVIRONMENT=production`.
 | `memory` | Namespaced organizational memory |
 | `tasks` | Cron jobs and CLI runner |
 
-`connectors`, `intelligence`, `ml`, `agents`, `workflows` and `memory` are
-contract scaffolds in this release. They are deliberately not implemented.
+`intelligence`, `ml`, `agents`, `workflows` and `memory` are contract scaffolds
+in this release. `connectors` implements the shared framework plus operational
+CSV and webhook adapters; the remaining source adapters are prepared interfaces.
 
 ## Security
 
@@ -429,9 +500,14 @@ same environment variables and serve `frontend/dist` as static files.
   primitives exist; data routes need a token from the future auth slice. The
   console therefore runs in labelled demo mode until sign-in lands.
 - LLM providers validate configuration but do not call vendor APIs yet.
-- Connectors, intelligence, ML, agents, workflows and memory are contracts.
-- Audit events are persisted and readable, but write-side audit calls are
-  service-level and not yet emitted by every mutation.
+- CSV and signed webhooks are operational. Email, Teams, Slack, WhatsApp
+  Business, Canary Labs, ERP, CRM, custom manufacturing and REST connectors are
+  prepared interfaces and return `501` until vendor adapters are implemented
+  and tested.
+- Intelligence, ML, agents, workflows and memory are contracts.
+- Audit events are persisted and readable. Connector create, connect,
+  disconnect, secret rotation, run completion and quarantine discard emit audit
+  records; not every legacy mutation does yet.
 - Hard deletion of an organization that already has core records is not
   supported because of MySQL's multiple-cascade-path limitation. Use
   `is_active`/archival or an explicit retention job.

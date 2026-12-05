@@ -13,6 +13,7 @@ from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.connectors.base import ConnectorRegistry
 from app.core.config import Settings
 from app.core.errors import ForbiddenError, UnauthorizedError
 from app.database.session import Database
@@ -32,6 +33,10 @@ def get_system_service(request: Request) -> SystemService:
     return request.app.state.system_service
 
 
+def get_connector_registry(request: Request) -> ConnectorRegistry:
+    return request.app.state.connector_registry
+
+
 async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
     database: Database = request.app.state.database
     async for session in database.session():
@@ -47,6 +52,7 @@ async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
 SettingsDep = Annotated[Settings, Depends(get_app_settings)]
 DatabaseDep = Annotated[Database, Depends(get_database)]
 SystemServiceDep = Annotated[SystemService, Depends(get_system_service)]
+ConnectorRegistryDep = Annotated[ConnectorRegistry, Depends(get_connector_registry)]
 DbSessionDep = Annotated[AsyncSession, Depends(get_db_session)]
 
 

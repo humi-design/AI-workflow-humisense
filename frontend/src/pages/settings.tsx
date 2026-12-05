@@ -21,8 +21,11 @@ import { SourceBadge } from "@/components/shell/source-badge";
 import { StatusIndicator } from "@/components/shell/status-indicator";
 import { Button } from "@/components/ui/button";
 import { SystemStatusCard } from "@/components/system-status-card";
+import { fetchConnectors } from "@/lib/api/connectors";
 import { fetchHealthSummary, fetchServiceMeta, systemKeys } from "@/lib/api/health";
+import { getAccessToken } from "@/lib/api/session";
 import { demoUser } from "@/lib/demo-data";
+import { formatRelative } from "@/lib/format";
 import { useTheme } from "@/providers/theme-provider";
 import { cn } from "@/lib/utils";
 
@@ -148,6 +151,33 @@ export function SettingsPage() {
     queryFn: fetchServiceMeta,
     staleTime: 5 * 60_000,
   });
+  const token = getAccessToken();
+  const connectorsQuery = useQuery({
+    queryKey: ["connectors", token],
+    queryFn: fetchConnectors,
+    enabled: Boolean(token),
+    retry: false,
+  });
+  const liveConnections = connectorsQuery.data?.map((connector) => ({
+    id: connector.id,
+    name: connector.name,
+    type: connector.connector_type.replaceAll("_", " "),
+    status: connector.status,
+    lastSync: connector.last_synced_at
+      ? formatRelative(connector.last_synced_at)
+      : "Not synced",
+    detail:
+      connector.description ??
+      (connector.has_credentials
+        ? "Credentials stored encrypted at rest."
+        : "No credentials configured."),
+  }));
+  const connections = token ? (liveConnections ?? []) : CONNECTIONS;
+  const connectionsSource = token
+    ? connectorsQuery.isError
+      ? "demo-fallback"
+      : "live"
+    : "demo";
 
   const save = () => {
     setSaved(true);
@@ -250,11 +280,20 @@ export function SettingsPage() {
 
           {active === "connections" ? (
             <Panel>
-              <div className="border-b px-4 py-4 sm:px-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-4 sm:px-5">
                 <SectionHeading title="Connections" description="Systems that feed the unified inbox and the plant model." />
+                <SourceBadge source={connectionsSource} />
               </div>
+              {connectorsQuery.isLoading ? (
+                <p className="px-4 py-5 text-xs text-muted-foreground sm:px-5">Loading connectors…</p>
+              ) : null}
+              {token && !connectorsQuery.isLoading && connections.length === 0 ? (
+                <p className="px-4 py-5 text-xs text-muted-foreground sm:px-5">
+                  No connectors configured yet. Create a CSV or webhook connector through the API.
+                </p>
+              ) : null}
               <div className="divide-y">
-                {CONNECTIONS.map((connection) => (
+                {connections.map((connection) => (
                   <div key={connection.id} className="flex flex-col gap-2 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                     <div className="flex items-start gap-3">
                       <span className="mt-0.5 flex size-8 items-center justify-center border bg-muted/40">
@@ -273,7 +312,9 @@ export function SettingsPage() {
                 ))}
               </div>
               <div className="border-t px-4 py-3 text-[11px] text-muted-foreground">
-                Connector credentials are stored by reference, never in the browser. Configuration UI arrives with the connector layer.
+                Connector credentials are encrypted at rest on the backend and are never returned
+                to the browser. CSV and signed webhook connectors are operational today; other
+                source adapters are prepared interfaces.
               </div>
             </Panel>
           ) : null}

@@ -63,6 +63,7 @@ class Settings(BaseSettings):
     jwt_issuer: str = "humisense-brain"
     jwt_audience: str = "humisense-brain-api"
     access_token_ttl_minutes: int = Field(default=30, ge=1, le=1440)
+    connector_encryption_key: SecretStr | None = None
 
     cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
     cors_allow_credentials: bool = False

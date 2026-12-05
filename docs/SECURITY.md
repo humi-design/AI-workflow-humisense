@@ -173,7 +173,7 @@ async def list_work_items(
 | Spoofing | Signed JWT required on data routes; no header trust | Login, refresh rotation, MFA |
 | Tampering | Pydantic validation, parameterized SQL, signed JWT | Tamper-evident audit storage |
 | Repudiation | Request ids, structured logs, persisted audit events | Append-only audit retention and export |
-| Information disclosure | Error sanitization, tenant-scoped queries and reference checks, secret masking | Field-level encryption for connector credentials |
+| Information disclosure | Error sanitization, tenant-scoped queries and reference checks, secret masking | Per-tenant encryption keys for connector credentials |
 | Denial of service | DB pool limits, health timeouts | Rate limiting and request size limits |
 | Elevation of privilege | Explicit tenant and role helpers | Central policy layer and tests per route |
 
@@ -196,6 +196,10 @@ Until this slice lands, no route may claim to be authenticated.
 - Define retention per organization before persisting prompts or embeddings.
 - Do not send tenant data to an LLM provider without an explicit data-processing
   agreement and a documented retention policy.
+- Connector credentials and webhook secrets are encrypted with Fernet at rest
+  (`CONNECTOR_ENCRYPTION_KEY`, falling back to `SECRET_KEY`) and are never
+  returned by API schemas. Public webhook receivers require an HMAC-SHA256
+  signature over the raw body plus a fresh timestamp.
 - Prefer per-tenant encryption keys for connector credentials in a future
   release.
 

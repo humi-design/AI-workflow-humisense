@@ -16,7 +16,7 @@ Humisense Brain — industrial AI operating system. Modular monolith.
 
 ```bash
 docker compose up -d mysql
-cd backend && .venv/bin/python -m pytest          # 83 tests, real MySQL
+cd backend && .venv/bin/python -m pytest          # 91 tests, real MySQL
 cd backend && .venv/bin/ruff check .
 cd backend && .venv/bin/alembic upgrade head
 cd frontend && npm test                           # 25 tests
@@ -34,7 +34,7 @@ cd frontend && npm run build
   required. Async SQLAlchemy requires `sqlalchemy[asyncio]` (greenlet).
 - Tests use a real MySQL schema (`humisense_test`), run Alembic automatically,
   and delete all registered tables between tests. Override with
-  `TEST_DATABASE_URL`. The suite is 83 backend + 25 frontend tests.
+  `TEST_DATABASE_URL`. The suite is 91 backend + 25 frontend tests.
 - MySQL cannot drop an index that backs a foreign key; the Layer 02 migration
   disables FK checks while dropping tables during downgrade.
 - Tenant IDs are never read from headers. Data routes use `PrincipalDep`
@@ -42,7 +42,32 @@ cd frontend && npm run build
   repositories; every repository call requires it.
 - Layer 02 adds 25 core entities across `models/{identity,people,integration,
   work,collaboration,industrial,operations}.py`. Migration head is
-  `1fb9c7ca781d`. Repositories hide soft-deleted rows automatically.
+  `e0c97c9772f2`. Repositories hide soft-deleted rows automatically.
+- Layer 04 adds `models/ingestion.py` (`ConnectorRun`, `ConnectorDelivery`,
+  `ConnectorQuarantine`) and extends `Connector` with encrypted credentials,
+  webhook key/secret, health and failure counters.
+- Connector framework: `app/connectors/base.py` defines the stateless
+  `ConnectorDefinition` contract and `ConnectorRegistry`; `bootstrap.py`
+  registers one adapter per `ConnectorType`. CSV and signed webhooks are
+  operational. Email, Teams, Slack, WhatsApp Business, Canary Labs, ERP, CRM,
+  custom manufacturing, REST, OPC-UA, MQTT and generic sources are prepared
+  interfaces that return `501`.
+- Credentials use `app/security/credentials.py` (Fernet, key derived from
+  `CONNECTOR_ENCRYPTION_KEY` or `SECRET_KEY`). Never return credentials or
+  webhook secrets from a schema. `ConnectorRead` exposes only `has_*` flags.
+- Ingestion is shared: normalize → validate → delivery idempotency → source
+  event → optional work item. Invalid records are quarantined; transient
+  failures back off exponentially. Cron task `connector-retry` replays due
+  deliveries.
+- The public webhook path is `/api/v1/webhooks/{webhook_key}`. It is
+  intentionally unauthenticated but requires an HMAC-SHA256 signature over the
+  raw body and a timestamp within the connector's tolerance. Do not add tenant
+  headers to it.
+- CSV uploads require `python-multipart`; they enforce media type, active
+  connector state, row/byte limits and connector field mapping.
+- Frontend connector client lives in `src/lib/api/connectors.ts`; the settings
+  Connections tab reads `/connectors` when a session token exists and falls
+  back to labelled demo rows otherwise.
 - Services validate referenced foreign keys against the caller's organization
   before writing. Keep that check when adding new relations.
 - No login endpoints exist. Do not add fake auth; use the JWT primitives and

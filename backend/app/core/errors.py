@@ -93,6 +93,24 @@ class ConflictError(AppError):
     message = "The resource already exists."
 
 
+class PayloadTooLargeError(AppError):
+    status_code = 413
+    code = "payload_too_large"
+    message = "The request payload is too large."
+
+
+class UnsupportedMediaTypeError(AppError):
+    status_code = 415
+    code = "unsupported_media_type"
+    message = "The request media type is not supported."
+
+
+class NotImplementedFeatureError(AppError):
+    status_code = 501
+    code = "not_implemented"
+    message = "This connector operation is not implemented yet."
+
+
 class ServiceUnavailableError(AppError):
     status_code = 503
     code = "service_unavailable"
