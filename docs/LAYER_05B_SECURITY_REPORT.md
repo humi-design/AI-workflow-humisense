@@ -65,6 +65,7 @@ tenant email/branding columns.
 | Alembic drift | No new upgrade operations |
 | Alembic round trip | Downgrade to `2645bbcf9557` and upgrade back passed |
 | Health endpoints | Liveness, readiness and meta returned `200` |
+| Dependency audit | `npm audit` reports 0 vulnerabilities |
 
 ## Residual risks
 

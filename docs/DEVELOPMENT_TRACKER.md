@@ -43,6 +43,7 @@ Current verification snapshot:
 | Backend tests | **115 passed** |
 | Frontend tests | **27 passed** in 6 files |
 | Browser E2E | **2 passed** (Playwright + Chromium) |
+| npm audit | **0 vulnerabilities** (Vitest upgraded to 5.1.2) |
 | Frontend typecheck/build | Passed |
 | Backend lint | `ruff check .` passed |
 | Alembic head | `a1b2c3d4e5f6` |

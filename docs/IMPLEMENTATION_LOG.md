@@ -343,4 +343,5 @@ Frontend typecheck/build: passed
 Ruff: passed
 Alembic head: a1b2c3d4e5f6; check clean; downgrade/upgrade round trip passed
 Runtime: uvicorn started; live/ready/meta returned 200
+npm audit: 0 vulnerabilities (vitest 5.1.2)
 ```
