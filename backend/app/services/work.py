@@ -34,6 +34,7 @@ from app.schemas.work import (
     WorkItemCreate,
     WorkItemUpdate,
 )
+from app.services.operations import AuditService
 from app.services.validation import (
     require_ai_execution,
     require_employee,
@@ -426,6 +427,7 @@ class ApprovalService:
         self.session = session
         self.repo = ApprovalRepository(session)
         self.task_service = TaskService(session)
+        self.audit = AuditService(session)
 
     async def create(
         self,
@@ -465,6 +467,14 @@ class ApprovalService:
             )
         )
         await self.task_service._transition(task, TaskStatus.AWAITING_APPROVAL)
+        await self.audit.record(
+            organization_id=organization_id,
+            action="approval.created",
+            entity_type="approval",
+            entity_id=approval.id,
+            actor_user_id=requested_by_user_id,
+            after={"status": approval.status.value},
+        )
         return approval
 
     async def get_or_404(self, *, organization_id: str, approval_id: str) -> Approval:
@@ -527,6 +537,14 @@ class ApprovalService:
             else TaskStatus.REJECTED
         )
         await self.task_service._transition(task, target)
+        await self.audit.record(
+            organization_id=organization_id,
+            action="approval.decided",
+            entity_type="approval",
+            entity_id=approval.id,
+            actor_user_id=decided_by_user_id,
+            after={"status": approval.status.value},
+        )
         await self.session.refresh(approval)
         return approval
 
@@ -546,5 +564,11 @@ class ApprovalService:
         approval.verification_result = payload.verification_result
         approval.executed_at = utcnow()
         await self.session.flush()
+        await self.audit.record(
+            organization_id=organization_id,
+            action="approval.result_recorded",
+            entity_type="approval",
+            entity_id=approval.id,
+        )
         await self.session.refresh(approval)
         return approval

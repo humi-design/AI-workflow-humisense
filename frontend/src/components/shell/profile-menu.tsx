@@ -1,4 +1,4 @@
-import { ChevronDown, LogIn, Moon, Settings2, Sun } from "lucide-react";
+import { ChevronDown, LogOut, Moon, Settings2, Sun } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -12,7 +12,7 @@ interface ProfileUser {
   email: string;
 }
 
-export function ProfileMenu({ user }: { user: ProfileUser }) {
+export function ProfileMenu({ user, onLogout }: { user: ProfileUser; onLogout?: () => void }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const { theme, toggleTheme } = useTheme();
@@ -80,16 +80,17 @@ export function ProfileMenu({ user }: { user: ProfileUser }) {
           <div className="mt-1 border-t pt-1">
             <button
               type="button"
-              disabled
+              onClick={() => {
+                setOpen(false);
+                onLogout?.();
+              }}
               className={cn(
-                "flex w-full cursor-not-allowed items-center gap-2 px-2.5 py-2 text-left text-sm text-muted-foreground/60",
+                "flex w-full items-center gap-2 px-2.5 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
               )}
-              title="Authentication arrives in the next layer."
               role="menuitem"
             >
-              <LogIn className="size-3.5" aria-hidden="true" />
-              Sign in
-              <span className="ml-auto font-mono text-[9px] uppercase tracking-wider">Next layer</span>
+              <LogOut className="size-3.5" aria-hidden="true" />
+              Sign out
             </button>
           </div>
         </div>

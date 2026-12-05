@@ -28,7 +28,79 @@ def _build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("list", help="List registered tasks")
     run_parser = subparsers.add_parser("run", help="Run a registered task")
     run_parser.add_argument("name", help="Task name")
+    platform_parser = subparsers.add_parser(
+        "platform-admin", help="Explicitly provision platform administrators"
+    )
+    platform_parser.add_argument("action", choices=["grant", "revoke", "list"])
+    platform_parser.add_argument("email", nargs="?")
+    limits_parser = subparsers.add_parser(
+        "rate-limits", help="Inspect or clear authentication abuse buckets"
+    )
+    limits_parser.add_argument("action", choices=["clear"])
+    limits_parser.add_argument("--scope", default="register-ip")
     return parser
+
+
+async def _platform_admin(
+    action: str, email: str | None, settings: Settings
+) -> int:
+    from app.repositories.user import UserRepository
+
+    database = Database(
+        settings.database_url,
+        echo=settings.db_echo,
+        pool_size=settings.db_pool_size,
+        max_overflow=settings.db_max_overflow,
+        pool_recycle_seconds=settings.db_pool_recycle_seconds,
+        connect_timeout_seconds=settings.db_connect_timeout_seconds,
+    )
+    try:
+        async with database.session_factory()() as session:
+            repo = UserRepository(session)
+            if action == "list":
+                users = await repo.list_platform_admins()
+                for user in users:
+                    print(f"{user.email}\t{user.id}")
+                return 0
+            if not email:
+                print("email is required for grant/revoke", file=sys.stderr)
+                return 2
+            user = await repo.get_by_email_global(email)
+            if user is None:
+                print("user not found", file=sys.stderr)
+                return 1
+            user.is_superuser = action == "grant"
+            await session.commit()
+            print(f"{user.email}\tplatform_admin={user.is_superuser}")
+            return 0
+    finally:
+        await database.dispose()
+
+
+async def _rate_limits(action: str, scope: str, settings: Settings) -> int:
+    from sqlalchemy import delete
+
+    from app.models.security import RateLimitBucket
+
+    database = Database(
+        settings.database_url,
+        echo=settings.db_echo,
+        pool_size=settings.db_pool_size,
+        max_overflow=settings.db_max_overflow,
+        pool_recycle_seconds=settings.db_pool_recycle_seconds,
+        connect_timeout_seconds=settings.db_connect_timeout_seconds,
+    )
+    try:
+        async with database.session_factory()() as session:
+            if action == "clear":
+                await session.execute(
+                    delete(RateLimitBucket).where(RateLimitBucket.action == scope)
+                )
+                await session.commit()
+                print(f"cleared rate-limit buckets for {scope}")
+            return 0
+    finally:
+        await database.dispose()
 
 
 async def _execute(name: str, settings: Settings) -> int:
@@ -63,6 +135,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         for task in list_tasks():
             print(f"{task.name}\t{task.description}")
         return 0
+    if args.command == "platform-admin":
+        return asyncio.run(_platform_admin(args.action, args.email, settings))
+    if args.command == "rate-limits":
+        return asyncio.run(_rate_limits(args.action, args.scope, settings))
     return asyncio.run(_execute(args.name, settings))
 
 

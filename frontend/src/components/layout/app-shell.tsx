@@ -8,7 +8,7 @@ import { Topbar } from "@/components/layout/topbar";
 import { SlideOver } from "@/components/shell/dialog";
 import { NotificationPanel } from "@/components/shell/notification-panel";
 import { SearchDialog } from "@/components/shell/search-dialog";
-import { demoOrganization } from "@/lib/demo-data";
+import { useAuth } from "@/providers/auth-provider";
 
 function CompanionPanel({
   open,
@@ -43,7 +43,7 @@ export function AppShell() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [companionOpen, setCompanionOpen] = useState(false);
   const [companionContext, setCompanionContext] = useState<string | undefined>();
-  const [organization, setOrganization] = useState<WorkspaceOrganization>(demoOrganization);
+  const { session, switchOrganization } = useAuth();
 
   useEffect(() => {
     setMobileNavOpen(false);
@@ -65,17 +65,49 @@ export function AppShell() {
     setCompanionOpen(true);
   }, []);
 
+  const organization = useMemo<WorkspaceOrganization | null>(() => {
+    if (!session) return null;
+    return {
+      id: session.organization.id,
+      name: session.organization.name,
+      site: session.organization.slug,
+      plan: "Enterprise",
+    };
+  }, [session]);
+
+  const organizations = useMemo<WorkspaceOrganization[]>(() => {
+    if (!session) return [];
+    return session.memberships.map((membership) => ({
+      id: membership.organization_id,
+      name: membership.organization_name || membership.organization_slug,
+      site: membership.organization_slug,
+      plan: membership.organization_id === session.organization.id ? "Current" : "Member",
+    }));
+  }, [session]);
+
+  const setOrganization = useCallback(
+    (next: WorkspaceOrganization) => {
+      void switchOrganization(next.id).catch(() => undefined);
+    },
+    [switchOrganization],
+  );
+
   const value = useMemo(
     () => ({
-      organization,
+      organization: organization ?? { id: "", name: "", site: "", plan: "" },
+      organizations,
       setOrganization,
       openSearch: () => setSearchOpen(true),
       openNotifications: () => setNotificationsOpen(true),
       openCompanion,
       closeCompanion: () => setCompanionOpen(false),
     }),
-    [openCompanion, organization],
+    [openCompanion, organization, organizations, setOrganization],
   );
+
+  if (!organization) {
+    return null;
+  }
 
   return (
     <ShellContext.Provider value={value}>

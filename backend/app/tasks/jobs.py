@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 
 from app.connectors.bootstrap import build_connector_registry
+from app.services.email import EmailDispatcher
 from app.services.ingestion import ConnectorIngestionService
 from app.tasks.registry import TaskContext, register_task
 
@@ -35,4 +36,24 @@ async def retry_connector_deliveries(context: TaskContext) -> None:
     context.logger.info(
         "task_completed",
         extra={"event": "task_completed", "task": "connector-retry", "retried": retried},
+    )
+
+
+@register_task(
+    "email-outbox",
+    "Deliver due transactional email jobs and record every delivery attempt.",
+)
+async def dispatch_email_outbox(context: TaskContext) -> None:
+    result = await EmailDispatcher(
+        database=context.database, settings=context.settings
+    ).process_due()
+    context.logger.info(
+        "task_completed",
+        extra={
+            "event": "task_completed",
+            "task": "email-outbox",
+            "claimed": result.claimed,
+            "sent": result.sent,
+            "failed": result.failed,
+        },
     )

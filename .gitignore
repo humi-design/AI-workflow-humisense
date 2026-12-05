@@ -22,6 +22,9 @@ node_modules/
 frontend/dist/
 .vite/
 *.tsbuildinfo
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
 
 # Tooling and OS noise
 *.log

@@ -23,8 +23,8 @@ class AuditEvent(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         Index("ix_audit_events_org_action", "organization_id", "action"),
     )
 
-    organization_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    organization_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True
     )
     actor_user_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True

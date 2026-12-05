@@ -4,17 +4,21 @@ import {
   Building2,
   Check,
   Database,
-  KeyRound,
+  Mail,
   MonitorCog,
   Moon,
   PlugZap,
+  ShieldCheck,
   Sun,
   UsersRound,
 } from "lucide-react";
 import { useState } from "react";
 
 import { useShell } from "@/components/layout/shell-context";
-import { DataTable, type DataTableColumn } from "@/components/shell/data-table";
+import { EmailPanel } from "@/components/settings/email-panel";
+import { MembersPanel } from "@/components/settings/members-panel";
+import { PlatformPanel } from "@/components/settings/platform-panel";
+import { SecurityPanel } from "@/components/settings/security-panel";
 import { PageHeader } from "@/components/shell/page-header";
 import { Panel, SectionHeading, StatusLabel } from "@/components/shell/presentation";
 import { SourceBadge } from "@/components/shell/source-badge";
@@ -24,36 +28,30 @@ import { SystemStatusCard } from "@/components/system-status-card";
 import { fetchConnectors } from "@/lib/api/connectors";
 import { fetchHealthSummary, fetchServiceMeta, systemKeys } from "@/lib/api/health";
 import { getAccessToken } from "@/lib/api/session";
-import { demoUser } from "@/lib/demo-data";
 import { formatRelative } from "@/lib/format";
+import { useAuth } from "@/providers/auth-provider";
 import { useTheme } from "@/providers/theme-provider";
 import { cn } from "@/lib/utils";
 
-type SettingsTab = "organization" | "members" | "connections" | "notifications" | "appearance" | "platform";
+type SettingsTab =
+  | "organization"
+  | "members"
+  | "security"
+  | "email"
+  | "connections"
+  | "notifications"
+  | "appearance"
+  | "platform";
 
 const TABS: Array<{ id: SettingsTab; label: string; icon: typeof Building2 }> = [
   { id: "organization", label: "Organization", icon: Building2 },
   { id: "members", label: "Members & access", icon: UsersRound },
+  { id: "security", label: "Security", icon: ShieldCheck },
+  { id: "email", label: "Email & branding", icon: Mail },
   { id: "connections", label: "Connections", icon: PlugZap },
   { id: "notifications", label: "Notifications", icon: Bell },
   { id: "appearance", label: "Appearance", icon: MonitorCog },
   { id: "platform", label: "Platform", icon: Database },
-];
-
-interface Member {
-  id: string;
-  name: string;
-  email: string;
-  role: string;
-  status: "active" | "invited" | "on_leave";
-}
-
-const MEMBERS: Member[] = [
-  { id: "u_1", name: "Maya Chen", email: "maya.chen@northriver.example", role: "Operations lead", status: "active" },
-  { id: "u_2", name: "R. Patel", email: "r.patel@northriver.example", role: "Quality lead", status: "active" },
-  { id: "u_3", name: "J. Ortiz", email: "j.ortiz@northriver.example", role: "Line supervisor", status: "active" },
-  { id: "u_4", name: "S. Novak", email: "s.novak@northriver.example", role: "Maintenance planner", status: "on_leave" },
-  { id: "u_5", name: "A. Silva", email: "a.silva@northriver.example", role: "Customer care", status: "invited" },
 ];
 
 const CONNECTIONS = [
@@ -62,35 +60,6 @@ const CONNECTIONS = [
   { id: "c_3", name: "ERP work orders", type: "REST", status: "active", lastSync: "6 min ago", detail: "Maintenance and production orders" },
   { id: "c_4", name: "Quality mailbox", type: "Email", status: "active", lastSync: "12 min ago", detail: "Supplier documents and customer care" },
   { id: "c_5", name: "Compressor historian", type: "OPC-UA", status: "error", lastSync: "22 min ago", detail: "Waiting for spare sensor" },
-];
-
-const memberColumns: DataTableColumn<Member>[] = [
-  {
-    key: "member",
-    header: "Member",
-    render: (member) => (
-      <div className="flex items-center gap-3">
-        <span className="flex size-8 items-center justify-center border bg-muted/40 font-mono text-[9px]">
-          {member.name.split(" ").map((part) => part[0]).slice(0, 2).join("")}
-        </span>
-        <div>
-          <p className="text-sm font-medium">{member.name}</p>
-          <p className="font-mono text-[9px] text-muted-foreground">{member.email}</p>
-        </div>
-      </div>
-    ),
-  },
-  { key: "role", header: "Role", render: (member) => <span className="text-xs text-muted-foreground">{member.role}</span> },
-  { key: "status", header: "Status", render: (member) => <StatusLabel status={member.status} /> },
-  {
-    key: "action",
-    header: "",
-    render: () => (
-      <Button variant="ghost" size="sm" disabled title="Member management arrives with the authentication slice.">
-        Manage
-      </Button>
-    ),
-  },
 ];
 
 function Toggle({
@@ -132,6 +101,7 @@ function Toggle({
 
 export function SettingsPage() {
   const { organization } = useShell();
+  const { session } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [active, setActive] = useState<SettingsTab>("organization");
   const [saved, setSaved] = useState(false);
@@ -261,22 +231,11 @@ export function SettingsPage() {
             </Panel>
           ) : null}
 
-          {active === "members" ? (
-            <Panel>
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-4 sm:px-5">
-                <SectionHeading title="Members & access" description="People inside the organization boundary." />
-                <Button variant="outline" size="sm" disabled title="Invitations arrive with the authentication slice.">
-                  <UsersRound aria-hidden="true" />
-                  Invite member
-                </Button>
-              </div>
-              <DataTable columns={memberColumns} rows={MEMBERS} getRowKey={(member) => member.id} />
-              <div className="flex items-center gap-2 border-t px-4 py-3 text-[11px] text-muted-foreground">
-                <KeyRound className="size-3.5" aria-hidden="true" />
-                Role and permission management is represented in the data layer; the access slice will wire it to routes.
-              </div>
-            </Panel>
-          ) : null}
+          {active === "members" ? <MembersPanel /> : null}
+
+          {active === "security" ? <SecurityPanel /> : null}
+
+          {active === "email" ? <EmailPanel /> : null}
 
           {active === "connections" ? (
             <Panel>
@@ -391,6 +350,7 @@ export function SettingsPage() {
 
           {active === "platform" ? (
             <div className="space-y-6">
+              <PlatformPanel />
               <SystemStatusCard
                 health={healthQuery.data}
                 meta={metaQuery.data}
@@ -418,7 +378,7 @@ export function SettingsPage() {
                   </div>
                   <div>
                     <dt className="eyebrow text-muted-foreground">Session user</dt>
-                    <dd className="mt-1 text-xs">{demoUser.email}</dd>
+                    <dd className="mt-1 text-xs">{session?.user.email ?? ""}</dd>
                   </div>
                   <div>
                     <dt className="eyebrow text-muted-foreground">Tenant</dt>

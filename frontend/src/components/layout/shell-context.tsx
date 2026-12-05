@@ -9,6 +9,7 @@ export interface WorkspaceOrganization {
 
 export interface ShellContextValue {
   organization: WorkspaceOrganization;
+  organizations: WorkspaceOrganization[];
   setOrganization: (organization: WorkspaceOrganization) => void;
   openSearch: () => void;
   openNotifications: () => void;

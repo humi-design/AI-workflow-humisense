@@ -14,3 +14,4 @@ pyjwt>=2.10,<3.0
 python-multipart>=0.0.18,<1.0
 cryptography>=43,<52
 a2wsgi>=1.10,<2.0
+webauthn>=2.5,<3.0

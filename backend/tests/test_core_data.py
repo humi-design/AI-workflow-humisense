@@ -13,13 +13,16 @@ from app.models.enums import (
     AnomalySeverity,
     ApprovalStatus,
     ConnectorType,
+    MembershipStatus,
     TaskStatus,
     WorkItemPriority,
     WorkItemStatus,
 )
 from app.models.identity import Role
+from app.models.membership import OrganizationMembership
 from app.models.work import WorkItem
 from app.repositories.identity import RoleRepository
+from app.repositories.membership import MembershipRepository
 from app.repositories.organization import OrganizationRepository
 from app.repositories.people import DepartmentRepository, EmployeeRepository
 from app.repositories.user import UserRepository
@@ -60,9 +63,15 @@ async def _org(db_session: AsyncSession, slug: str = "acme"):
 async def _user(
     db_session: AsyncSession, org_id: str, email: str = "operator@acme.test"
 ):
-    return await UserRepository(db_session).create(
+    user = await UserRepository(db_session).create(
         organization_id=org_id, email=email, hashed_password="hash"
     )
+    await MembershipRepository(db_session).add(
+        OrganizationMembership(
+            organization_id=org_id, user_id=user.id, status=MembershipStatus.ACTIVE
+        )
+    )
+    return user
 
 
 async def _employee(db_session: AsyncSession, org_id: str, number: str = "E-1"):

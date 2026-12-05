@@ -49,6 +49,16 @@ class RoleRepository(BaseRepository[Role]):
         )
         return list((await self._session.execute(stmt)).scalars().all())
 
+    async def remove_permission(self, *, role_id: str, permission_id: str) -> None:
+        stmt = select(RolePermission).where(
+            RolePermission.role_id == role_id,
+            RolePermission.permission_id == permission_id,
+        )
+        assignment = (await self._session.execute(stmt)).scalar_one_or_none()
+        if assignment is not None:
+            await self._session.delete(assignment)
+            await self._session.flush()
+
     async def add_permission(self, *, role_id: str, permission_id: str) -> None:
         self._session.add(RolePermission(role_id=role_id, permission_id=permission_id))
         try:
@@ -71,6 +81,18 @@ class PermissionRepository:
     async def list_all(self) -> list[Permission]:
         stmt = select(Permission).order_by(Permission.category, Permission.code)
         return list((await self._session.execute(stmt)).scalars().all())
+
+    async def codes_for_user(self, *, organization_id: str, user_id: str) -> set[str]:
+        stmt = (
+            select(Permission.code)
+            .join(RolePermission, RolePermission.permission_id == Permission.id)
+            .join(UserRole, UserRole.role_id == RolePermission.role_id)
+            .where(
+                UserRole.organization_id == organization_id,
+                UserRole.user_id == user_id,
+            )
+        )
+        return set((await self._session.execute(stmt)).scalars().all())
 
     async def create(
         self, *, code: str, name: str, description: str | None = None, category: str = "general"
@@ -101,6 +123,17 @@ class UserRoleRepository:
             await self._session.rollback()
             raise ConflictError("The role is already assigned to this user.") from exc
         return assignment
+
+    async def remove(self, *, organization_id: str, user_id: str, role_id: str) -> None:
+        stmt = select(UserRole).where(
+            UserRole.organization_id == organization_id,
+            UserRole.user_id == user_id,
+            UserRole.role_id == role_id,
+        )
+        assignment = (await self._session.execute(stmt)).scalar_one_or_none()
+        if assignment is not None:
+            await self._session.delete(assignment)
+            await self._session.flush()
 
     async def list_roles_for_user(self, *, organization_id: str, user_id: str) -> list[Role]:
         stmt = (

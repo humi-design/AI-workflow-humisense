@@ -4,10 +4,10 @@ BACKEND := backend
 FRONTEND := frontend
 PIP := $(BACKEND)/.venv/bin/pip
 
-.PHONY: help setup backend-setup frontend-setup db-up db-down migrate dev-api dev-web test test-api test-web lint build
+.PHONY: help setup backend-setup frontend-setup db-up db-down migrate dev-api dev-web test test-api test-web test-e2e lint build
 
 help: ## Show available commands
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "%-16s %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "%-16s %s\n", $$1, $$2}'
 
 setup: backend-setup frontend-setup ## Install backend and frontend dependencies
 
@@ -41,6 +41,9 @@ test-api: ## Run backend tests (requires MySQL)
 
 test-web: ## Run frontend tests
 	cd $(FRONTEND) && npm test
+
+test-e2e: ## Run browser E2E tests (starts API and Vite)
+	cd $(FRONTEND) && npx playwright test
 
 lint: ## Lint the backend
 	cd $(BACKEND) && .venv/bin/ruff check .

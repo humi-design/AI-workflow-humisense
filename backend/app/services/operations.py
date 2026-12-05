@@ -7,9 +7,10 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import NotFoundError
-from app.models.enums import ActorType, NotificationStatus
+from app.models.enums import ActorType, MembershipStatus, NotificationStatus
 from app.models.operations import AuditEvent, Notification
 from app.repositories.base import utcnow
+from app.repositories.membership import MembershipRepository
 from app.repositories.operations import AuditEventRepository, NotificationRepository
 from app.schemas.operations import NotificationUpdate
 from app.services.validation import require_user
@@ -23,7 +24,7 @@ class AuditService:
     async def record(
         self,
         *,
-        organization_id: str,
+        organization_id: str | None,
         action: str,
         entity_type: str,
         entity_id: str | None = None,
@@ -32,11 +33,15 @@ class AuditService:
         before: dict[str, Any] | None = None,
         after: dict[str, Any] | None = None,
         request_id: str | None = None,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
     ) -> AuditEvent:
-        if actor_user_id is not None:
-            await require_user(
-                self.session, organization_id=organization_id, user_id=actor_user_id
+        if actor_user_id is not None and organization_id is not None:
+            membership = await MembershipRepository(self.session).get_by_org_user(
+                organization_id=organization_id, user_id=actor_user_id
             )
+            if membership is None or membership.status != MembershipStatus.ACTIVE:
+                raise NotFoundError("The referenced user was not found.")
         return await self.repo.add(
             AuditEvent(
                 organization_id=organization_id,
@@ -48,6 +53,8 @@ class AuditService:
                 before=before,
                 after=after,
                 request_id=request_id,
+                ip_address=ip_address,
+                user_agent=user_agent,
             )
         )
 

@@ -16,10 +16,11 @@ Humisense Brain — industrial AI operating system. Modular monolith.
 
 ```bash
 docker compose up -d mysql
-cd backend && .venv/bin/python -m pytest          # 91 tests, real MySQL
+cd backend && .venv/bin/python -m pytest          # 115 tests, real MySQL
 cd backend && .venv/bin/ruff check .
 cd backend && .venv/bin/alembic upgrade head
-cd frontend && npm test                           # 25 tests
+cd frontend && npm test                           # 27 tests
+cd frontend && npx playwright test                # 2 browser E2E tests
 cd frontend && npm run build
 ```
 
@@ -34,15 +35,35 @@ cd frontend && npm run build
   required. Async SQLAlchemy requires `sqlalchemy[asyncio]` (greenlet).
 - Tests use a real MySQL schema (`humisense_test`), run Alembic automatically,
   and delete all registered tables between tests. Override with
-  `TEST_DATABASE_URL`. The suite is 91 backend + 25 frontend tests.
+  `TEST_DATABASE_URL`. The suite is 115 backend + 27 frontend + 2 Playwright
+  tests. Playwright starts both servers and clears the local `register-ip`
+  rate-limit bucket before each run.
 - MySQL cannot drop an index that backs a foreign key; the Layer 02 migration
   disables FK checks while dropping tables during downgrade.
 - Tenant IDs are never read from headers. Data routes use `PrincipalDep`
   (verified bearer JWT) and pass `Principal.organization_id` to services and
   repositories; every repository call requires it.
 - Layer 02 adds 25 core entities across `models/{identity,people,integration,
-  work,collaboration,industrial,operations}.py`. Migration head is
-  `e0c97c9772f2`. Repositories hide soft-deleted rows automatically.
+  work,collaboration,industrial,operations}.py`. Repositories hide soft-deleted
+  rows automatically. Migration head is `a1b2c3d4e5f6` (Layer 05B tenant
+  security).
+- Email is globally unique (`uq_users_email`); a user has a home organization
+  and joins others through `organization_memberships`. Do not reintroduce
+  per-organization duplicate identities.
+- Authentication is implemented: `models/auth.py`, `models/membership.py`,
+  `services/auth.py`, `services/permissions.py`, `security/csrf.py`,
+  `security/authorization.py`, `api/v1/endpoints/{auth,organizations}.py`.
+  Access tokens carry `sid`; `get_principal` validates the server-side session,
+  revocation list and active membership, then resolves permissions from the
+  database. Refresh tokens are hashed, rotated, and family-revoked on reuse.
+  Refresh/logout require the CSRF double-submit header.
+- Authorization is permission-based via the central route map in
+  `security/authorization.py`. Organization routes declare fine-grained
+  `require_permission(...)` dependencies. Do not trust roles from tokens or
+  headers; roles live in `user_roles`.
+- Frontend auth: `providers/auth-provider.tsx`, `components/auth/require-auth.tsx`,
+  `pages/{login,register}.tsx`, `lib/api/auth.ts`. Access tokens are in memory
+  only; refresh tokens are HttpOnly cookies. All workspace routes are guarded.
 - Layer 04 adds `models/ingestion.py` (`ConnectorRun`, `ConnectorDelivery`,
   `ConnectorQuarantine`) and extends `Connector` with encrypted credentials,
   webhook key/secret, health and failure counters.
@@ -70,14 +91,65 @@ cd frontend && npm run build
   back to labelled demo rows otherwise.
 - Services validate referenced foreign keys against the caller's organization
   before writing. Keep that check when adding new relations.
-- No login endpoints exist. Do not add fake auth; use the JWT primitives and
-  `get_principal` dependency.
+- Auth endpoints are public only for register/login/refresh/invitation accept/
+  password reset/email verification. Never add fake auth or trust a client
+  tenant/role header; use `PrincipalDep` and permissions.
 - Frontend API base URL is `VITE_API_BASE_URL` (default `/api/v1`); Vite proxies
   `/api` to port 8000 in development. `npm run build` runs `tsc -b` first.
 - The console shell lives in `src/components/layout` and `src/components/shell`;
   routes are `/`, `/inbox`, `/production`, `/copilot`, `/workforce`,
-  `/companion`, `/settings`. Domain screens fall back to labelled demo fixtures
-  when no access token is present; health/meta always use the live API. Never
-  add an organization header or fake sign-in.
+  `/companion`, `/settings`; `/login` and `/register` are public. Domain screens
+  fall back to labelled demo fixtures when the live API fails; health/meta always
+  use the live API. Never add an organization header or fake sign-in.
 - `Makefile` targets wrap the common workflows (`make help`).
 - cPanel deployment uses `backend/passenger_wsgi.py` with `a2wsgi`.
+
+## Layer 05B tenant security
+
+- Migration `a1b2c3d4e5f6` adds tenant SMTP/sender/branding columns and
+  `webauthn_credentials` / `webauthn_challenges`. Its downgrade drops the two
+  tables directly and then the organization columns; do not add explicit index
+  drops for FK-backed indexes.
+- Passkeys: `services/passkeys.py`, `repositories/security.py`,
+  `/auth/passkeys/*`. Challenges are one-time, purpose-bound and expire after
+  five minutes. Registration and deletion require the current password.
+- Step-up: `security/tokens.create_step_up_token`, `require_step_up`, and
+  `POST /auth/step-up`. Tokens are bound to user, organization and session.
+  Platform lifecycle and tenant SMTP changes require `X-Step-Up-Token`.
+- Tenant email: `PUT /organizations/current/email` (step-up), outbox list/stats/
+  retry endpoints, `EmailService` per-organization SMTP via
+  `SensitiveDataCipher`. SMTP passwords are never returned.
+- Frontend: `pages/settings.tsx` tabs for security (MFA, passkeys, sessions),
+  email/branding and platform; `lib/passkeys.ts` handles WebAuthn base64url
+  conversion; `lib/api/platform.ts` handles lifecycle transitions.
+- Route-level code splitting is in `App.tsx`; keep new pages lazy-loaded.
+
+## Layer 05A security and email
+
+- Migration `2645bbcf9557` adds `user_mfa`, `mfa_recovery_codes`,
+  `rate_limit_buckets`, `email_outbox`, `email_delivery_logs`,
+  `security_events`, `organization_lifecycle_events`, user lock columns,
+  organization `status`/`archived_at`/`mfa_required`, and token
+  `organization_id`/`action`. Downgrade drops the new tables directly; do not
+  add `drop_index` for an index that backs a foreign key.
+- `get_principal` enforces organization `mfa_required` and allows only
+  `/auth/me`, `/auth/logout*`, `/auth/mfa/*`, and `GET /organizations/current`
+  until enrollment. Do not weaken this gate.
+- MFA secrets use `SensitiveDataCipher` domain `mfa-secret`; recovery codes are
+  Argon2id hashes. Challenges are one-time via `revoked_access_tokens` and
+  `MfaService.verify_challenge`.
+- Credential endpoints use `RateLimiter` with MySQL buckets. Failed logins set
+  `users.locked_until` with capped backoff. `POST /organizations/current/members/
+  {id}/unlock` clears it.
+- Email is written to `email_outbox` in the same transaction as the token or
+  invitation. Cron `python -m app.tasks.cli run email-outbox` delivers with
+  retry; do not send mail inline from a route.
+- Platform administration is `users.is_superuser`, not a role. Routes are under
+  `/api/v1/platform/organizations`; every transition writes audit, lifecycle
+  and security events and revokes tenant sessions.
+- Frontend: `components/settings/{members-panel,security-panel}.tsx`,
+  `pages/mfa-enrollment.tsx`, `pages/{forgot-password,reset-password,
+  verify-email,accept-invitation}.tsx`. `AuthSession.mfaEnrollmentRequired`
+  gates the protected shell. Do not add fake auth or a tenant header.
+- Docs: `docs/SECURITY.md`, `docs/DEPLOYMENT.md`, and
+  `docs/LAYER_05A_SECURITY_REPORT.md`.

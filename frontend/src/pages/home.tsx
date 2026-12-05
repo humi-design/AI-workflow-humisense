@@ -30,12 +30,12 @@ import {
   demoAgents,
   demoAlerts,
   demoTasks,
-  demoUser,
   type WorkItem,
 } from "@/lib/demo-data";
 import type { DataSource } from "@/lib/hooks/use-workspace-data";
 import { useApprovals, useProduction, useWorkItems } from "@/lib/hooks/use-workspace-data";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/providers/auth-provider";
 
 function combineSources(sources: DataSource[]): DataSource {
   if (sources.includes("demo-fallback")) return "demo-fallback";
@@ -90,6 +90,8 @@ const workColumns: DataTableColumn<WorkItem>[] = [
 ];
 
 export function HomePage() {
+  const { session } = useAuth();
+  const firstName = session?.user.full_name?.trim().split(/\s+/)[0] ?? "there";
   const navigate = useNavigate();
   const { openCompanion } = useShell();
   const workItems = useWorkItems();
@@ -112,7 +114,7 @@ export function HomePage() {
     <div className="space-y-7">
       <PageHeader
         eyebrow="Operations / Home"
-        title={`Good morning, ${demoUser.name.split(" ")[0]}.`}
+        title={`Good morning, ${firstName}.`}
         description="The plant is running. Two decisions need you before the afternoon shift, and the Line 3 quality signal is still the highest-risk item in the queue."
         meta={
           <>

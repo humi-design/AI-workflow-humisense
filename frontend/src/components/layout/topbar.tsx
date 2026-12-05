@@ -5,16 +5,30 @@ import { useShell } from "@/components/layout/shell-context";
 import { OrgSwitcher } from "@/components/shell/org-switcher";
 import { ProfileMenu } from "@/components/shell/profile-menu";
 import { Button } from "@/components/ui/button";
-import { demoOrganizations, demoUser } from "@/lib/demo-data";
 import { useNotifications } from "@/lib/hooks/use-workspace-data";
 import { navItemForPath } from "@/lib/navigation";
+import { useAuth } from "@/providers/auth-provider";
 
 export function Topbar({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
   const { pathname } = useLocation();
-  const { organization, setOrganization, openSearch, openNotifications, openCompanion } = useShell();
+  const { organization, organizations, setOrganization, openSearch, openNotifications, openCompanion } = useShell();
+  const { session, logout } = useAuth();
   const notifications = useNotifications();
   const unread = notifications.data.filter((notification) => notification.unread).length;
   const current = navItemForPath(pathname);
+  if (!session) return null;
+  const name = session.user.full_name?.trim() || session.user.email.split("@")[0];
+  const user = {
+    name,
+    role: session.roles.length > 0 ? session.roles.join(", ") : "Member",
+    initials: name
+      .split(/\s+/)
+      .map((part) => part[0])
+      .slice(0, 2)
+      .join("")
+      .toUpperCase(),
+    email: session.user.email,
+  };
 
   return (
     <header className="sticky top-0 z-40 border-b bg-background/88 backdrop-blur-xl supports-[backdrop-filter]:bg-background/76">
@@ -92,8 +106,8 @@ export function Topbar({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
             ) : null}
           </button>
 
-          <OrgSwitcher organizations={demoOrganizations} value={organization} onChange={setOrganization} />
-          <ProfileMenu user={demoUser} />
+          <OrgSwitcher organizations={organizations} value={organization} onChange={setOrganization} />
+          <ProfileMenu user={user} onLogout={() => void logout()} />
         </div>
       </div>
     </header>

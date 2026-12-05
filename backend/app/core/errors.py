@@ -93,6 +93,18 @@ class ConflictError(AppError):
     message = "The resource already exists."
 
 
+class RateLimitedError(AppError):
+    status_code = 429
+    code = "rate_limited"
+    message = "Too many attempts. Try again later."
+
+    def __init__(self, retry_after: int, message: str | None = None) -> None:
+        super().__init__(
+            message,
+            headers={"Retry-After": str(max(1, retry_after))},
+        )
+
+
 class PayloadTooLargeError(AppError):
     status_code = 413
     code = "payload_too_large"

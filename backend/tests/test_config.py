@@ -105,6 +105,7 @@ def test_production_valid_configuration() -> None:
         debug=False,
         cors_origins=["https://app.humisense.test"],
         allowed_hosts=["api.humisense.test"],
+        cookie_secure=True,
     )
     assert settings.is_production is True
     assert settings.docs_url == "/docs"
@@ -136,3 +137,11 @@ def test_production_rejects_placeholder_database_password() -> None:
                 "mysql+aiomysql://humisense:change-me@127.0.0.1:3306/humisense"
             ),
         )
+
+
+def test_empty_cookie_domain_becomes_none() -> None:
+    assert make_settings(cookie_domain="").cookie_domain is None
+
+
+def test_cookie_domain_is_trimmed() -> None:
+    assert make_settings(cookie_domain=" .example.com ").cookie_domain == ".example.com"

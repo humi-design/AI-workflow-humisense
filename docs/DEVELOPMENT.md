@@ -31,6 +31,7 @@ npm run dev
 | Single test | `cd backend && .venv/bin/python -m pytest tests/test_health.py -k ready` |
 | Frontend tests | `cd frontend && npm test` |
 | Frontend watch | `cd frontend && npm run test:watch` |
+| Browser E2E | `cd frontend && npx playwright install chromium && npx playwright test` |
 | Typecheck | `cd frontend && npm run typecheck` |
 | Backend lint | `cd backend && .venv/bin/ruff check .` |
 | Lint autofix | `cd backend && .venv/bin/ruff check . --fix` |
@@ -77,9 +78,10 @@ validator.
 
 Every business table carries `organization_id`. Every repository method takes
 it explicitly. Never accept it from a header. Data routes use `PrincipalDep`,
-which verifies the bearer JWT and exposes `principal.organization_id`. There is
-no login endpoint yet, so issue tokens through the authentication slice when it
-lands.
+which verifies the bearer JWT, loads the server-side session and active
+membership, and exposes `principal.organization_id`. Tokens come from
+`POST /api/v1/auth/register` or `POST /api/v1/auth/login`; tests should use the
+auth API or create a session row deliberately.
 
 ### Logging
 
@@ -229,8 +231,9 @@ Then review the generated file against the existing style.
 ### Before opening a pull request
 
 ```bash
-cd backend && .venv/bin/ruff check . && .venv/bin/python -m pytest  # 91 tests
-cd frontend && npm run typecheck && npm test && npm run build
+cd backend && .venv/bin/ruff check . && .venv/bin/python -m pytest  # 115 tests
+cd frontend && npm run typecheck && npm test && npm run build  # 27 tests
+cd frontend && npx playwright test  # 2 browser tests; starts both servers
 ```
 
 ## Troubleshooting

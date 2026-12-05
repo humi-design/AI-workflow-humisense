@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import time
+import uuid
 from datetime import timedelta
 
 from fastapi.testclient import TestClient
@@ -20,25 +21,46 @@ from app.connectors.base import (
 from app.connectors.bootstrap import build_connector_registry
 from app.connectors.config import ConnectorConfigBase
 from app.core.config import Settings
+from app.models.auth import AuthSession
 from app.models.enums import (
     ConnectorDeliveryStatus,
     ConnectorQuarantineStatus,
     ConnectorRunType,
     ConnectorType,
+    MembershipStatus,
 )
+from app.models.membership import OrganizationMembership
 from app.repositories.base import utcnow
+from app.repositories.identity import UserRoleRepository
 from app.repositories.ingestion import ConnectorDeliveryRepository
+from app.repositories.membership import MembershipRepository
 from app.repositories.organization import OrganizationRepository
 from app.repositories.user import UserRepository
 from app.schemas.integration import ConnectorCreate
-from app.security import create_access_token
+from app.security import create_access_token, create_refresh_token, hash_token
 from app.services.connectors import ConnectorService
 from app.services.ingestion import ConnectorIngestionService
+from app.services.permissions import ensure_default_roles
 
 
-def _headers(settings: Settings, user_id: str, org_id: str):
+async def _headers(
+    db_session: AsyncSession, settings: Settings, user_id: str, org_id: str
+):
+    session = AuthSession(
+        user_id=user_id,
+        organization_id=org_id,
+        family_id=str(uuid.uuid4()),
+        refresh_token_hash=hash_token(create_refresh_token()),
+        expires_at=utcnow() + timedelta(minutes=30),
+    )
+    db_session.add(session)
+    await db_session.commit()
     token = create_access_token(
-        subject=user_id, organization_id=org_id, roles=["admin"], settings=settings
+        subject=user_id,
+        organization_id=org_id,
+        roles=[],
+        session_id=session.id,
+        settings=settings,
     )
     return {"Authorization": f"Bearer {token}"}
 
@@ -49,6 +71,15 @@ async def _seed(db_session: AsyncSession, slug: str = "connector-org"):
         organization_id=org.id,
         email=f"owner@{slug}.test",
         hashed_password="hash",
+    )
+    await MembershipRepository(db_session).add(
+        OrganizationMembership(
+            organization_id=org.id, user_id=user.id, status=MembershipStatus.ACTIVE
+        )
+    )
+    roles = await ensure_default_roles(db_session, organization_id=org.id)
+    await UserRoleRepository(db_session).assign(
+        organization_id=org.id, user_id=user.id, role_id=roles["owner"].id
     )
     await db_session.commit()
     return org, user
@@ -92,7 +123,7 @@ async def test_csv_upload_deduplicates_and_creates_work_items(
     client: TestClient, settings: Settings, db_session: AsyncSession
 ) -> None:
     org, user = await _seed(db_session, "csv-org")
-    headers = _headers(settings, user.id, org.id)
+    headers = await _headers(db_session, settings, user.id, org.id)
 
     created = client.post(
         "/api/v1/connectors",
@@ -165,7 +196,7 @@ async def test_csv_upload_deduplicates_and_creates_work_items(
     assert {"connector.created", "connector.connected", "connector.run.completed"} <= actions
 
     other_org, other_user = await _seed(db_session, "csv-other")
-    other_headers = _headers(settings, other_user.id, other_org.id)
+    other_headers = await _headers(db_session, settings, other_user.id, other_org.id)
     assert (
         client.get(f"/api/v1/connectors/{connector_id}", headers=other_headers).status_code
         == 404
@@ -184,7 +215,7 @@ async def test_csv_invalid_rows_are_quarantined_and_discarded(
     client: TestClient, settings: Settings, db_session: AsyncSession
 ) -> None:
     org, user = await _seed(db_session, "quarantine-org")
-    headers = _headers(settings, user.id, org.id)
+    headers = await _headers(db_session, settings, user.id, org.id)
     created = client.post(
         "/api/v1/connectors",
         headers=headers,
@@ -235,7 +266,7 @@ async def test_webhook_signature_dedup_and_tenant_isolation(
     client: TestClient, settings: Settings, db_session: AsyncSession
 ) -> None:
     org, user = await _seed(db_session, "webhook-org")
-    headers = _headers(settings, user.id, org.id)
+    headers = await _headers(db_session, settings, user.id, org.id)
     secret = "a-very-long-webhook-secret-12345"
     created = client.post(
         "/api/v1/connectors",
@@ -380,7 +411,7 @@ async def test_prepared_connector_connect_returns_not_implemented(
     client: TestClient, settings: Settings, db_session: AsyncSession
 ) -> None:
     org, user = await _seed(db_session, "prepared-org")
-    headers = _headers(settings, user.id, org.id)
+    headers = await _headers(db_session, settings, user.id, org.id)
     created = client.post(
         "/api/v1/connectors",
         headers=headers,
@@ -399,7 +430,7 @@ async def test_csv_config_and_media_validation(
     client: TestClient, settings: Settings, db_session: AsyncSession
 ) -> None:
     org, user = await _seed(db_session, "validation-org")
-    headers = _headers(settings, user.id, org.id)
+    headers = await _headers(db_session, settings, user.id, org.id)
     invalid_config = client.post(
         "/api/v1/connectors",
         headers=headers,

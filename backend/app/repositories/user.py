@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import select
 
 from app.models.user import User
@@ -17,6 +19,34 @@ class UserRepository(BaseRepository[User]):
             User.email == email,
         )
         return (await self._session.execute(stmt)).scalar_one_or_none()
+
+    async def get_global(self, user_id: str) -> User | None:
+        stmt = select(User).where(User.id == user_id)
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
+    async def get_by_email_global(self, email: str) -> User | None:
+        stmt = select(User).where(User.email == email.lower().strip())
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
+    async def list_platform_admins(self) -> list[User]:
+        stmt = (
+            select(User)
+            .where(User.is_superuser.is_(True))
+            .order_by(User.email)
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def list_by_email_global(self, email: str) -> list[User]:
+        stmt = select(User).where(User.email == email).order_by(User.created_at)
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def mark_login(self, user: User, *, when: datetime) -> None:
+        user.last_login_at = when
+        await self._session.flush()
+
+    async def set_password(self, user: User, *, hashed_password: str) -> None:
+        user.hashed_password = hashed_password
+        await self._session.flush()
 
     async def create(
         self,

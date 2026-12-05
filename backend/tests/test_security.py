@@ -107,3 +107,16 @@ def test_roles_are_checked_explicitly() -> None:
     principal = Principal(user_id="user-1", organization_id="org-1", roles=("admin",))
     assert principal.has_role("admin") is True
     assert principal.has_role("owner") is False
+
+
+def test_cors_preflight_allows_csrf_header(client) -> None:
+    response = client.options(
+        "/api/v1/auth/refresh",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "x-csrf-token",
+        },
+    )
+    assert response.status_code == 200
+    assert "x-csrf-token" in response.headers["access-control-allow-headers"].lower()
