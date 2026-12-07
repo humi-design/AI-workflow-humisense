@@ -14,6 +14,7 @@ from app.schemas.common import APIModel
 class ConnectorCreate(APIModel):
     name: str = Field(min_length=1, max_length=160)
     connector_type: ConnectorType
+    connector_key: str | None = Field(default=None, max_length=80)
     status: ConnectorStatus = ConnectorStatus.INACTIVE
     description: str | None = None
     config: dict[str, Any] = Field(default_factory=dict)

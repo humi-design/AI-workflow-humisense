@@ -16,6 +16,14 @@ from app.models.base import (
     UUIDPrimaryKeyMixin,
     enum_type,
 )
+from app.models.canary import (
+    CanaryAsset,
+    CanaryHealthRecord,
+    CanaryLiveSession,
+    CanaryMappingEvent,
+    CanarySyncState,
+    CanaryTag,
+)
 from app.models.collaboration import Conversation, Document, KnowledgeRecord, Message
 from app.models.email import EmailDeliveryLog, EmailOutbox
 from app.models.identity import Permission, Role, RolePermission, UserRole
@@ -72,6 +80,12 @@ __all__ = [
     "Anomaly",
     "AuthSession",
     "Approval",
+    "CanaryAsset",
+    "CanaryHealthRecord",
+    "CanaryLiveSession",
+    "CanaryMappingEvent",
+    "CanarySyncState",
+    "CanaryTag",
     "AuditEvent",
     "ConnectedAccount",
     "Connector",

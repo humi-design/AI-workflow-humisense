@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import socket
+import ssl
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
@@ -119,9 +120,12 @@ class PinnedHTTPTransport(httpx.AsyncHTTPTransport):
         *,
         allow_private: bool = False,
         require_https: bool = True,
+        verify: bool | str | ssl.SSLContext = True,
         **kwargs: object,
     ) -> None:
-        super().__init__(**kwargs)  # type: ignore[arg-type]
+        if isinstance(verify, str):
+            verify = ssl.create_default_context(cafile=verify)
+        super().__init__(verify=verify, **kwargs)  # type: ignore[arg-type]
         self._allow_private = allow_private
         self._require_https = require_https
 
@@ -151,6 +155,7 @@ def build_http_client(
     allow_private: bool = False,
     require_https: bool = True,
     timeout: float = 20.0,
+    verify: bool | str | ssl.SSLContext = True,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> httpx.AsyncClient:
     """Build a no-proxy client that validates destinations unless a test transport is supplied."""
@@ -166,6 +171,7 @@ def build_http_client(
         transport=PinnedHTTPTransport(
             allow_private=allow_private,
             require_https=require_https,
+            verify=verify,
             limits=httpx.Limits(max_keepalive_connections=0, max_connections=10),
         ),
         follow_redirects=False,

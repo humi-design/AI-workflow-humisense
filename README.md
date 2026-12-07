@@ -285,13 +285,13 @@ recommendations, audit events, notifications and knowledge records.
 ## Tests and quality gates
 
 ```bash
-# Backend: 127 tests against real MySQL 8 (schema is migrated automatically).
+# Backend: 146 tests against real MySQL 8 (schema is migrated automatically).
 cd backend && .venv/bin/python -m pytest
 
 # Backend lint.
 cd backend && .venv/bin/ruff check .
 
-# Frontend: 27 tests (Vitest + Testing Library, real HTTP server for the client).
+# Frontend: 28 tests (Vitest + Testing Library, real HTTP server for the client).
 cd frontend && npm test
 
 # Frontend lint, typecheck and production build.
@@ -482,12 +482,13 @@ validate_config → connect/authenticate → receive | fetch → normalize
   connector type at startup. `GET /connectors/catalog` reports which adapters
   are operational and which are prepared.
 - **Operational today**: `csv` (tenant-scoped file upload with configurable
-  field mapping) and `webhook` (unguessable URL key plus HMAC-SHA256 signature
-  over the raw body, replay window and JSON validation).
-- **Prepared interfaces**: `email`, `teams`, `slack`, `whatsapp_business`,
-  `canary`, `erp`, `crm`, `custom`, `rest`, `opcua`, `mqtt` and `other`. They
-  define configuration and credential fields but return `501` until a real
-  vendor adapter is built and tested.
+  field mapping), `webhook` (unguessable URL key plus HMAC-SHA256 signature
+  over the raw body, replay window and JSON validation), `email` polling, and
+  `canary` (Canary Labs Views Read API 21.4).
+- **Prepared interfaces**: `teams`, `slack`, `whatsapp_business`, `erp`, `crm`,
+  `custom`, `rest`, `opcua`, `mqtt` and `other`. They define configuration and
+  credential fields but return `501` until a real vendor adapter is built and
+  tested.
 - **Credentials**: connector credentials and webhook secrets are encrypted with
   Fernet before persistence and are never returned by an API response. Set
   `CONNECTOR_ENCRYPTION_KEY` in production; otherwise the key is derived from
@@ -525,6 +526,45 @@ curl -X POST "$WEBHOOK_URL" \
   --data "$BODY"
 ```
 
+## Canary historian (Layer 05)
+
+The Canary integration is a real, read-only implementation of the Canary Views
+Read API 21.4. It discovers views, assets and tags, maps tags to machines,
+synchronizes historical readings, polls live-data tokens, preserves source
+quality and computes freshness from source timestamps.
+
+```bash
+cd backend
+source .venv/bin/activate
+alembic upgrade head
+python -m app.tasks.cli seed-demo
+python -m app.tasks.cli seed-canary --scenario mixed --history-hours 6
+```
+
+Open `http://localhost:5173/canary`. The seed command creates a clearly labelled
+SIMULATED connection for local verification. It is disabled when
+`ENVIRONMENT=production`. Real connections use an access token, Windows account
+or anonymous access, and are configured from the same page.
+
+- **Read-only**: the adapter never writes to a historian, PLC or machine.
+- **Quality**: `Good`, `Bad`, `Uncertain` and `No Data` are preserved. Missing
+  values are counted and marked `MISSING`; they are never converted to zero.
+  Unknown vendor codes stay `UNKNOWN`.
+- **Idempotency**: `(organization_id, tag_id, source, source_reading_id)` is unique, so
+  replays and live polls do not duplicate readings.
+- **Freshness**: `LIVE`, `DELAYED`, `STALE` and `MISSING` come from the source
+  timestamp, not from Humisense ingestion time.
+- **Scheduling**: run `canary-sync` every five minutes and `canary-live-poll`
+  every minute from cPanel cron.
+- **Tenant isolation**: connections, tags, assets, mappings, sync state, live
+  sessions and readings are all scoped by the authenticated organization.
+- **SSRF**: private network and plain-HTTP targets are blocked unless
+  `CONNECTOR_ALLOW_PRIVATE_NETWORKS` or `CONNECTOR_ALLOW_INSECURE_HTTP` is
+  explicitly enabled by an administrator.
+
+See [`docs/CANARY_INTEGRATION.md`](docs/CANARY_INTEGRATION.md) for the API
+contract, endpoints, security model, cron entries and verification commands.
+
 ## Configuration
 
 Settings live in `backend/app/core/config.py` and are validated at startup.
@@ -533,6 +573,9 @@ Settings live in `backend/app/core/config.py` and are validated at startup.
 | Variable | Required | Notes |
 | --- | --- | --- |
 | `SECRET_KEY` | yes | At least 32 characters. Generate with `secrets.token_urlsafe(48)` |
+| `CONNECTOR_ENCRYPTION_KEY` | production | Encrypts connector credentials and Canary tokens. Falls back to a key derived from `SECRET_KEY` in development |
+| `CONNECTOR_ALLOW_PRIVATE_NETWORKS` | no | Permit private/link-local historian targets, default `false` |
+| `CONNECTOR_ALLOW_INSECURE_HTTP` | no | Permit plain HTTP historian targets, default `false` |
 | `ACCESS_TOKEN_TTL_MINUTES` | no | Access token lifetime, default `15` |
 | `REFRESH_TOKEN_TTL_DAYS` | no | Refresh session lifetime, default `30` |
 | `PASSWORD_RESET_TTL_MINUTES` | no | Password reset token lifetime, default `30` |
@@ -677,6 +720,7 @@ same environment variables and serve `frontend/dist` as static files.
 - [Database schema](docs/DATABASE_SCHEMA.md)
 - [API reference](docs/API_REFERENCE.md)
 - [Connector platform](docs/CONNECTORS.md)
+- [Canary historian integration](docs/CANARY_INTEGRATION.md)
 - [Testing](docs/TESTING.md)
 - [cPanel deployment checklist](docs/DEPLOYMENT_CPANEL.md)
 - [Backup and recovery](docs/BACKUP_AND_RECOVERY.md)

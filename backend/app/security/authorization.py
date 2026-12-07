@@ -49,6 +49,10 @@ def required_permission(path: str, method: str) -> str | None:
         if "/decision" in path or path.endswith("/result"):
             return APPROVAL_DECIDE
         return WORK_READ if method == "GET" else WORK_WRITE
+    if path.startswith("/api/v1/canary"):
+        if method == "GET" or path.endswith(("/preview", "/latest")):
+            return CONNECTOR_READ
+        return CONNECTOR_MANAGE
     if path.startswith("/api/v1/connectors"):
         if "/catalog" in path:
             return None

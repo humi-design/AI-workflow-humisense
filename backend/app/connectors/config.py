@@ -82,22 +82,64 @@ class WhatsAppConnectorConfig(ConnectorConfigBase):
 
 
 class CanaryConnectorConfig(ConnectorConfigBase):
-    base_url: str | None = Field(default=None, max_length=255)
+    """Canary Views Read API 21.4 connection configuration.
+
+    ``base_url`` is the only required network field. ``historian_host`` and
+    ``historian_port`` are accepted as a convenience for cPanel deployments
+    where a full URL is awkward to type; the service composes the URL.
+    """
+
+    base_url: str | None = Field(default=None, max_length=500)
+    historian_host: str | None = Field(default=None, max_length=255)
+    historian_port: int | None = Field(default=None, ge=1, le=65535)
+    api_version: str = Field(default="v2", pattern="^v2$")
     site_id: str | None = Field(default=None, max_length=255)
-    tags: list[str] = Field(default_factory=list, max_length=200)
-    path: str = Field(default="", max_length=255)
+    view: str | None = Field(default=None, max_length=255)
+    asset_type: str | None = Field(default=None, max_length=255)
+    asset_instance: str | None = Field(default=None, max_length=500)
+    auth_method: str = Field(default="auto", pattern="^(auto|anonymous|windows|access_token)$")
+    tls_verify: bool = True
+    tls_ca_cert_path: str | None = Field(default=None, max_length=500)
+    connect_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
+    timeout_seconds: float = Field(default=20.0, gt=0, le=120)
+    max_retries: int = Field(default=2, ge=0, le=5)
+    retry_backoff_seconds: float = Field(default=0.5, ge=0, le=30)
+    token_ttl_seconds: int = Field(default=240, ge=30, le=300)
+    tags: list[str] = Field(default_factory=list, max_length=2000)
+    path: str = Field(default="", max_length=1000)
     deep: bool = True
     search: str = Field(default="", max_length=255)
     start_time: str | None = Field(default=None, max_length=80)
     end_time: str | None = Field(default=None, max_length=80)
     aggregate_name: str | None = Field(default=None, max_length=80)
     aggregate_interval: str | None = Field(default=None, max_length=40)
+    use_tag_data2: bool = False
     include_quality: bool = True
     include_bounds: bool = False
     max_size: int = Field(default=5000, ge=1, le=100_000)
     max_tags: int = Field(default=5000, ge=1, le=100_000)
-    timeout_seconds: float = Field(default=20.0, gt=0, le=120)
-    token_ttl_seconds: int = Field(default=600, ge=30, le=3600)
+    max_batches: int = Field(default=20, ge=1, le=1000)
+    historical_window_hours: int = Field(default=24, ge=1, le=8760)
+    historical_batch_seconds: int = Field(default=3600, ge=60, le=86400)
+    live_mode: str = Field(default="AllValues", pattern="^(AllValues|LastValue)$")
+    live_interval_seconds: int = Field(default=15, ge=5, le=3600)
+    expected_interval_seconds: int = Field(default=60, ge=1, le=86400)
+    delayed_after_seconds: int = Field(default=180, ge=1, le=604800)
+    stale_after_seconds: int = Field(default=900, ge=1, le=2592000)
+
+
+class CanarySimulatedConnectorConfig(CanaryConnectorConfig):
+    """Development-only Canary simulator. Every reading is labelled SIMULATED."""
+
+    scenario: str = Field(
+        default="normal",
+        pattern="^(normal|drift|missing|poor_quality|outlier|mixed)$",
+    )
+    seed: int = Field(default=42, ge=0, le=2_147_483_647)
+    history_hours: int = Field(default=24, ge=1, le=720)
+    sample_interval_seconds: int = Field(default=60, ge=5, le=3600)
+    base_url: str | None = Field(default="simulated://canary")
+    tags: list[str] = Field(default_factory=list, max_length=2000)
 
 
 class RestConnectorConfig(ConnectorConfigBase):
@@ -190,6 +232,7 @@ def config_for_type(connector_type: str) -> type[BaseModel]:
         "slack": SlackConnectorConfig,
         "whatsapp_business": WhatsAppConnectorConfig,
         "canary": CanaryConnectorConfig,
+        "canary_simulated": CanarySimulatedConnectorConfig,
         "erp": ErpConnectorConfig,
         "crm": CrmConnectorConfig,
         "custom": CustomConnectorConfig,

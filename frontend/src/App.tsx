@@ -17,6 +17,9 @@ const ConnectorDetailPage = lazy(() =>
 const ConnectorsPage = lazy(() =>
   import("@/pages/connectors").then((module) => ({ default: module.ConnectorsPage })),
 );
+const CanaryPage = lazy(() =>
+  import("@/pages/canary").then((module) => ({ default: module.CanaryPage })),
+);
 const DocumentsPage = lazy(() =>
   import("@/pages/documents").then((module) => ({ default: module.DocumentsPage })),
 );
@@ -95,6 +98,7 @@ export default function App() {
                 <Route path="copilot" element={<CopilotPage />} />
                 <Route path="workforce" element={<WorkforcePage />} />
                 <Route path="companion" element={<CompanionPage />} />
+                <Route path="canary" element={<CanaryPage />} />
                 <Route path="connectors" element={<ConnectorsPage />} />
                 <Route path="connectors/:connectorId" element={<ConnectorDetailPage />} />
                 <Route path="documents" element={<DocumentsPage />} />

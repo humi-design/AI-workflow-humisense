@@ -44,6 +44,15 @@ def _build_parser() -> argparse.ArgumentParser:
     demo_parser.add_argument(
         "--reset", action="store_true", help="Delete and reseed the demo tenant"
     )
+    canary_parser = subparsers.add_parser(
+        "seed-canary", help="Create and sync a clearly labelled simulated Canary connection"
+    )
+    canary_parser.add_argument(
+        "--scenario",
+        default="mixed",
+        choices=["normal", "drift", "missing", "poor_quality", "outlier", "mixed"],
+    )
+    canary_parser.add_argument("--history-hours", type=int, default=6)
     return parser
 
 
@@ -133,6 +142,100 @@ async def _seed_demo(reset: bool, settings: Settings) -> int:
         await database.dispose()
 
 
+async def _seed_canary(scenario: str, history_hours: int, settings: Settings) -> int:
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import select
+
+    from app.demo import DEMO_SLUG, seed_demo
+    from app.models.integration import Connector
+    from app.models.organization import Organization
+    from app.schemas.canary import CanaryConnectionCreate, CanaryTagSelection
+    from app.services.canary import CanaryService
+
+    if settings.environment == "production":
+        print("seed-canary is disabled in production", file=sys.stderr)
+        return 1
+    database = Database(
+        settings.database_url,
+        echo=settings.db_echo,
+        pool_size=settings.db_pool_size,
+        max_overflow=settings.db_max_overflow,
+        pool_recycle_seconds=settings.db_pool_recycle_seconds,
+        connect_timeout_seconds=settings.db_connect_timeout_seconds,
+    )
+    try:
+        async with database.session_factory()() as session:
+            organization = (
+                await session.execute(select(Organization).where(Organization.slug == DEMO_SLUG))
+            ).scalar_one_or_none()
+            if organization is None:
+                organization_id = await seed_demo(session, settings=settings)
+                await session.commit()
+            else:
+                organization_id = organization.id
+            existing = (
+                await session.execute(
+                    select(Connector).where(
+                        Connector.organization_id == organization_id,
+                        Connector.name == "Canary Demo Historian",
+                    )
+                )
+            ).scalar_one_or_none()
+            service = CanaryService(session, settings=settings)
+            if existing is None:
+                connection = await service.create_connection(
+                    organization_id=organization_id,
+                    payload=CanaryConnectionCreate(
+                        name="Canary Demo Historian",
+                        description="SIMULATED Canary Views API connection for local verification.",
+                        site_id="humisense-demo",
+                        view="Humisense Demo Plant",
+                        path="HumisenseDemo",
+                        auth_method="anonymous",
+                        historical_window_hours=max(1, history_hours),
+                        live_enabled=True,
+                        simulation=True,
+                        simulation_scenario=scenario,
+                    ),
+                )
+                connector_id = connection.id
+            else:
+                connector_id = existing.id
+            discovery = await service.discover(
+                organization_id=organization_id, connector_id=connector_id
+            )
+            await service.select_tags(
+                organization_id=organization_id,
+                connector_id=connector_id,
+                payload=CanaryTagSelection(
+                    source_tag_ids=discovery.tags, selected=True, monitoring_enabled=True
+                ),
+            )
+            end = datetime.now(UTC).replace(tzinfo=None)
+            result = await service.sync(
+                organization_id=organization_id,
+                connector_id=connector_id,
+                start_time=(end - timedelta(hours=max(1, history_hours))).isoformat(),
+                end_time=end.isoformat(),
+            )
+            await session.commit()
+            print(f"simulated canary connector: {connector_id}")
+            print(f"discovered tags: {len(discovery.tags)}")
+            print(
+                f"sync: status={result.status} received={result.records_received} "
+                f"inserted={result.records_ingested} duplicate={result.records_duplicate} "
+                f"missing={result.records_missing}"
+            )
+            print("all simulated readings are labelled SIMULATED")
+            return 0
+    except Exception:
+        logger.exception("canary_seed_failed")
+        return 1
+    finally:
+        await database.dispose()
+
+
 async def _execute(name: str, settings: Settings) -> int:
     task = get_task(name)
     if task is None:
@@ -194,6 +297,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return asyncio.run(_rate_limits(args.action, args.scope, settings))
     if args.command == "seed-demo":
         return asyncio.run(_seed_demo(args.reset, settings))
+    if args.command == "seed-canary":
+        return asyncio.run(_seed_canary(args.scenario, args.history_hours, settings))
     return asyncio.run(_execute(args.name, settings))
 
 

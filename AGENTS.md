@@ -16,7 +16,7 @@ Humisense Brain — industrial AI operating system. Modular monolith.
 
 ```bash
 docker compose up -d mysql
-cd backend && .venv/bin/python -m pytest          # 135 tests, real MySQL
+cd backend && .venv/bin/python -m pytest          # 146 tests, real MySQL
 cd backend && .venv/bin/ruff check .
 cd backend && .venv/bin/alembic upgrade head
 cd frontend && npm test                           # 28 tests
@@ -35,7 +35,7 @@ cd frontend && npm run build
   required. Async SQLAlchemy requires `sqlalchemy[asyncio]` (greenlet).
 - Tests use a real MySQL schema (`humisense_test`), run Alembic automatically,
   and delete all registered tables between tests. Override with
-  `TEST_DATABASE_URL`. The suite is 135 backend + 28 frontend + 2 Playwright
+  `TEST_DATABASE_URL`. The suite is 146 backend + 28 frontend + 2 Playwright
   tests. Playwright starts both servers and clears the local `register-ip`
   rate-limit bucket before each run.
 - MySQL cannot drop an index that backs a foreign key; the Layer 02 migration
@@ -70,9 +70,10 @@ cd frontend && npm run build
 - Connector framework: `app/connectors/base.py` defines the stateless
   `ConnectorDefinition` contract and `ConnectorRegistry`; `bootstrap.py`
   registers one adapter per `ConnectorType`. CSV and signed webhooks are
-  operational. Email, Teams, Slack, WhatsApp Business, Canary Labs, ERP, CRM,
-  custom manufacturing, REST, OPC-UA, MQTT and generic sources are prepared
-  interfaces that return `501`.
+  operational. Email polling and Canary Labs (Views Read API 21.4) are also
+  operational. Teams, Slack, WhatsApp Business, ERP, CRM, custom manufacturing,
+  REST, OPC-UA, MQTT and generic sources are prepared interfaces that return
+  `501`.
 - Credentials use `app/security/credentials.py` (Fernet, key derived from
   `CONNECTOR_ENCRYPTION_KEY` or `SECRET_KEY`). Never return credentials or
   webhook secrets from a schema. `ConnectorRead` exposes only `has_*` flags.
@@ -98,7 +99,8 @@ cd frontend && npm run build
   `/api` to port 8000 in development. `npm run build` runs `tsc -b` first.
 - The console shell lives in `src/components/layout` and `src/components/shell`;
   routes are `/`, `/inbox`, `/production`, `/copilot`, `/workforce`,
-  `/companion`, `/documents`, `/operations`, `/connectors`, `/settings`;
+  `/companion`, `/documents`, `/operations`, `/canary`, `/connectors`,
+  `/settings`;
   `/login` and `/register` are public. Domain screens render empty states when
   the API has no records; there are no demo fixtures. Companion and copilot
   calls use the authenticated `/ai/complete` endpoint. Never add an organization
@@ -164,9 +166,10 @@ cd frontend && npm run build
   Teams, Slack, WhatsApp, ERP, CRM, OPC-UA, MQTT, custom and other connectors
   are still prepared interfaces.
 - Canary is implemented in `app/connectors/canary_connector.py` against the
-  documented Views Read API and fixture-tested. Live historian verification is
-  BLOCKED. Keep the adapter out of the "verified live" category until a real
-  endpoint is tested.
+  documented Views Read API and fixture-tested. The full discovery, mapping,
+  historical sync, live poll and quality pipeline is verified with the
+  simulated adapter. Live customer historian verification is still BLOCKED;
+  keep real endpoints out of the "verified live" category until tested.
 - Approval requests cannot be decided by their requester. Preserve this
   separation-of-duties check.
 - The Inbox now persists work items and approval decisions through the API.
@@ -188,8 +191,9 @@ cd frontend && npm run build
 
 ## Layer 06 production readiness
 
-- Migration head is `ca893d55544a`. Its downgrade drops tables directly; do not
-  add `drop_index` for FK-backed indexes.
+- Migration head is `d1a2b3c4d5e6` (Layer 05 Canary). The Layer 06 migration
+  `ca893d55544a` downgrade drops tables directly; do not add `drop_index` for
+  FK-backed indexes.
 - Audit verification recomputes every event hash from persisted fields. Audit
   timestamps are whole-second and strictly increasing per organization. Do not
   change either rule without updating `AuditService.verify_chain`.
@@ -201,3 +205,37 @@ cd frontend && npm run build
   states.
 - `docs/LAYER_06_PRODUCTION_READINESS.md` records the implementation and
   verification commands.
+
+
+## Layer 05 Canary integration
+
+- Migration `d1a2b3c4d5e6` adds `canary_assets`, `canary_tags`,
+  `canary_sync_states`, `canary_health_records`, `canary_live_sessions` and
+  `canary_mapping_events`. Readings go to `sensor_readings`; the unique source
+  identity is `(organization_id, tag_id, source, source_reading_id)`.
+- Adapter files: `connectors/canary_contract.py` (models, timestamp parsing,
+  quality), `canary_connector.py` (real Read API), `canary_simulated.py`
+  (deterministic dev-only). `bootstrap.py` registers both under the `CANARY`
+  connector type.
+- Service: `services/canary.py`. Repositories: `repositories/canary.py`.
+  Routes: `api/v1/endpoints/canary.py`. Schemas: `schemas/canary.py`.
+- `CanaryConnectorConfig` has `extra="forbid"`. The simulated config extends it
+  and must be used for simulated contexts; otherwise scenario fields fail
+  validation.
+- The service always takes `organization_id` from the authenticated principal.
+  Mapping validates machine and production line against the same organization.
+- Quality semantics: missing/`No Data` points are counted and skipped, never
+  stored as zero. `BAD` and `UNCERTAIN` are stored with the source code and
+  description. Unknown codes stay `UNKNOWN`.
+- Freshness uses the source timestamp and per-tag thresholds, not ingestion time.
+- The sync lock is per connection with an expiry; a second run returns 409.
+  Sync failures persist the run, state and connector error, then return a
+  failed `CanarySyncRead` instead of rolling the transaction back.
+- `bootstrap` keeps the real adapter read-only. Do not add historian writes.
+- Simulated adapter is rejected when `ENVIRONMENT=production`.
+- Frontend: `pages/canary.tsx`, `lib/api/canary.ts`, `/canary` route and System
+  navigation entry. It renders empty states and never fabricates data.
+- Seed local demo with `python -m app.tasks.cli seed-demo` then
+  `python -m app.tasks.cli seed-canary --scenario mixed --history-hours 6`.
+- Cron jobs: `canary-sync` every five minutes, `canary-live-poll` every minute.
+- Docs: `docs/CANARY_INTEGRATION.md`.

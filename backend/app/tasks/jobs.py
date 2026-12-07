@@ -240,3 +240,45 @@ async def scan_ml_anomalies(context: TaskContext) -> None:
         "task_completed",
         extra={"event": "task_completed", "task": "ml-anomaly-scan", "detected": detected},
     )
+
+
+@register_task("canary-sync", "Synchronize due Canary historian connections.")
+async def sync_canary_connections(context: TaskContext) -> None:
+    from sqlalchemy import select
+
+    from app.models.organization import Organization
+    from app.services.canary import CanaryService
+
+    synced = 0
+    async with context.database.session_factory()() as session:
+        organizations = list((await session.execute(select(Organization.id))).scalars().all())
+        for organization_id in organizations:
+            synced += await CanaryService(session, settings=context.settings).sync_due(
+                organization_id=organization_id, limit=20
+            )
+        await session.commit()
+    context.logger.info(
+        "task_completed",
+        extra={"event": "task_completed", "task": "canary-sync", "synced": synced},
+    )
+
+
+@register_task("canary-live-poll", "Poll active Canary live-data contexts.")
+async def poll_canary_live_data(context: TaskContext) -> None:
+    from sqlalchemy import select
+
+    from app.models.organization import Organization
+    from app.services.canary import CanaryService
+
+    polled = 0
+    async with context.database.session_factory()() as session:
+        organizations = list((await session.execute(select(Organization.id))).scalars().all())
+        for organization_id in organizations:
+            polled += await CanaryService(session, settings=context.settings).poll_live_due(
+                organization_id=organization_id, limit=20
+            )
+        await session.commit()
+    context.logger.info(
+        "task_completed",
+        extra={"event": "task_completed", "task": "canary-live-poll", "polled": polled},
+    )

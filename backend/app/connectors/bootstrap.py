@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from app.connectors.base import ConnectorRegistry
 from app.connectors.canary_connector import CanaryConnector
+from app.connectors.canary_simulated import CanarySimulatedConnector
 from app.connectors.csv_connector import CsvConnector
 from app.connectors.enterprise import (
     CrmConnector,
@@ -32,6 +33,7 @@ def build_connector_registry() -> ConnectorRegistry:
         SlackConnector(),
         WhatsAppConnector(),
         CanaryConnector(),
+        CanarySimulatedConnector(),
         ErpConnector(),
         CrmConnector(),
         CustomManufacturingConnector(),

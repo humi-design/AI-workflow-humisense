@@ -64,6 +64,34 @@ The `/metrics` endpoint is outside the API prefix and is disabled in production 
 | `POST /api/v1/auth/switch-organization` | Switch the active organization | `authentication` |
 | `GET /api/v1/connected-accounts` | List connected accounts | `integrations` |
 | `POST /api/v1/connected-accounts` | Create a connected account | `integrations` |
+| `GET /api/v1/canary/overview` | Canary connections, tag counts and freshness | `connectors` |
+| `POST /api/v1/canary/connections` | Create a Canary historian connection | `connectors` |
+| `GET /api/v1/canary/connections` | List Canary connections | `connectors` |
+| `GET /api/v1/canary/connections/{connector_id}` | Get a Canary connection | `connectors` |
+| `POST /api/v1/canary/connections/{connector_id}/test` | Test Canary authentication, reachability and license | `connectors` |
+| `GET /api/v1/canary/connections/{connector_id}/health` | Read the latest Canary health check | `connectors` |
+| `GET /api/v1/canary/connections/{connector_id}/health/history` | List Canary health checks | `connectors` |
+| `POST /api/v1/canary/connections/{connector_id}/discover` | Discover Canary views, assets and tags | `connectors` |
+| `GET /api/v1/canary/connections/{connector_id}/nodes` | Browse the Canary tag hierarchy | `connectors` |
+| `GET /api/v1/canary/connections/{connector_id}/assets` | List discovered Canary assets | `connectors` |
+| `GET /api/v1/canary/connections/{connector_id}/tags` | List discovered Canary tags | `connectors` |
+| `POST /api/v1/canary/connections/{connector_id}/tags/select` | Select or deselect Canary tags | `connectors` |
+| `PATCH /api/v1/canary/connections/{connector_id}/tags/{tag_id}/mapping` | Map a Canary tag to a machine or line | `connectors` |
+| `POST /api/v1/canary/connections/{connector_id}/mapping/auto` | Suggest exact-match machine mappings | `connectors` |
+| `GET /api/v1/canary/tags/{tag_id}/mapping-history` | Read Canary mapping history | `connectors` |
+| `GET /api/v1/canary/connections/{connector_id}/properties` | Read Canary tag properties | `connectors` |
+| `GET /api/v1/canary/connections/{connector_id}/qualities` | Translate Canary quality codes | `connectors` |
+| `GET /api/v1/canary/connections/{connector_id}/aggregates` | List Canary aggregates | `connectors` |
+| `POST /api/v1/canary/connections/{connector_id}/preview` | Preview bounded Canary data | `connectors` |
+| `POST /api/v1/canary/connections/{connector_id}/latest` | Read latest Canary values | `connectors` |
+| `POST /api/v1/canary/connections/{connector_id}/live/start` | Start a Canary live-data context | `connectors` |
+| `POST /api/v1/canary/connections/{connector_id}/live/poll` | Poll a Canary live-data context | `connectors` |
+| `POST /api/v1/canary/connections/{connector_id}/live/stop` | Stop a Canary live-data context | `connectors` |
+| `GET /api/v1/canary/connections/{connector_id}/sync` | Read Canary synchronization state | `connectors` |
+| `PATCH /api/v1/canary/connections/{connector_id}/sync` | Update Canary synchronization settings | `connectors` |
+| `POST /api/v1/canary/connections/{connector_id}/sync/run` | Run a bounded Canary synchronization | `connectors` |
+| `POST /api/v1/canary/connections/{connector_id}/sync/pause` | Pause Canary synchronization | `connectors` |
+| `POST /api/v1/canary/connections/{connector_id}/sync/resume` | Resume Canary synchronization | `connectors` |
 | `GET /api/v1/connectors` | List connectors | `connectors` |
 | `POST /api/v1/connectors` | Create a connector | `connectors` |
 | `GET /api/v1/connectors/catalog` | List supported connector definitions | `connectors` |
@@ -214,3 +242,5 @@ The `/metrics` endpoint is outside the API prefix and is disabled in production 
 | `approval-expiry` | Expire stale approvals | hourly |
 | `retention-run` | Apply enabled retention policies | daily |
 | `db-check` | Verify database connectivity | every 5 minutes |
+| `canary-sync` | Synchronize due Canary historian connections | every 5 minutes |
+| `canary-live-poll` | Poll active Canary live-data contexts | every minute |

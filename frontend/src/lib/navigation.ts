@@ -1,4 +1,5 @@
 import {
+  Antenna,
   Factory,
   House,
   Inbox,
@@ -93,6 +94,12 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     label: "System",
     items: [
+      {
+        to: "/canary",
+        label: "Canary Historian",
+        description: "Discover tags, map machines and monitor historian data.",
+        icon: Antenna,
+      },
       {
         to: "/connectors",
         label: "Connectors",

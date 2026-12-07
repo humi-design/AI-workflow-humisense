@@ -42,6 +42,12 @@ Tables: **45 business tables** plus `alembic_version` managed by Alembic (46 tot
 | `role_permissions` | `role_id, permission_id` | `—` | `role_id`, `permission_id` |
 | `roles` | `id` | `organization_id` | `name`, `slug`, `description`, `is_system` |
 | `security_events` | `id` | `organization_id` | `user_id`, `event_type`, `severity`, `ip_address`, `user_agent`, `metadata_json`, `dedupe_key`, `alerted_at` |
+| `canary_assets` | `id` | `organization_id` | `connector_id`, `view_name`, `asset_type`, `instance_path`, `tags`, `machine_id`, `production_line_id` |
+| `canary_tags` | `id` | `organization_id` | `connector_id`, `source_tag_id`, `name`, `properties`, `machine_id`, `production_line_id`, `is_selected`, `monitoring_enabled`, `last_quality_category`, `last_freshness` |
+| `canary_sync_states` | `id` | `organization_id` | `connector_id`, `enabled`, `paused`, `status`, `checkpoint`, `lock_token`, `last_attempt_at`, `last_success_at` |
+| `canary_health_records` | `id` | `organization_id` | `connector_id`, `status`, `authenticated`, `views_reachable`, `licensed`, `latency_ms`, `checked_at` |
+| `canary_live_sessions` | `id` | `organization_id` | `connector_id`, `tags`, `mode`, `token_encrypted`, `continuation`, `expires_at` |
+| `canary_mapping_events` | `id` | `organization_id` | `connector_id`, `canary_tag_id`, previous/new machine and line, `source`, `actor_user_id` |
 | `sensor_readings` | `id` | `organization_id` | `tag_id`, `value_float`, `value_text`, `value_json`, `quality`, `recorded_at`, `ingested_at`, `metadata_json` |
 | `source_events` | `id` | `organization_id` | `connector_id`, `connected_account_id`, `source`, `source_record_id`, `event_type`, `occurred_at`, `payload`, `checksum` |
 | `tasks` | `id` | `organization_id` | `parent_task_id`, `assigned_employee_id`, `created_by_user_id`, `title`, `description`, `status`, `priority`, `category` |

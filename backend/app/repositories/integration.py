@@ -22,6 +22,26 @@ class ConnectorRepository(BaseRepository[Connector]):
         )
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
+    async def list_by_type(
+        self,
+        *,
+        organization_id: str,
+        connector_type: ConnectorType,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[Connector]:
+        stmt = (
+            select(Connector)
+            .where(
+                *self._scoped_where(organization_id),
+                Connector.connector_type == connector_type,
+            )
+            .order_by(Connector.name)
+            .limit(limit)
+            .offset(offset)
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
+
     async def get_by_name(self, *, organization_id: str, name: str) -> Connector | None:
         stmt = select(Connector).where(
             *self._scoped_where(organization_id),

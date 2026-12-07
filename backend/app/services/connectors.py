@@ -41,6 +41,11 @@ class ConnectorService:
         self.audit = AuditService(session)
 
     def definition_for(self, connector: Connector) -> ConnectorDefinition:
+        key = str((connector.metadata_json or {}).get("connector_key") or "")
+        if key:
+            definition = self.registry.get(key)
+            if definition is not None:
+                return definition
         return self.registry.for_type(connector.connector_type)
 
     def definition_for_type(self, connector_type: ConnectorType) -> ConnectorDefinition:
@@ -54,8 +59,18 @@ class ConnectorService:
         actor_user_id: str | None = None,
         request_id: str | None = None,
     ) -> Connector:
-        definition = self.definition_for_type(payload.connector_type)
+        if payload.connector_key:
+            definition = self.registry.require(payload.connector_key)
+            if definition.connector_type != payload.connector_type:
+                raise BadRequestError("The connector key does not match the connector type.")
+        else:
+            definition = self.definition_for_type(payload.connector_type)
+        if definition.key == "canary_simulated" and self.settings.is_production:
+            raise BadRequestError("The simulated Canary adapter is disabled in production.")
         config = definition.validate_config(payload.config)
+        if definition.key == "canary" and not config.get("tls_verify", True):
+            if self.settings.is_production:
+                raise BadRequestError("Canary TLS verification cannot be disabled in production.")
         credentials = dict(payload.credentials)
         webhook_secret = payload.webhook_secret
         if definition.key == "webhook":
