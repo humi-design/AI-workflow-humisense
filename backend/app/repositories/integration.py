@@ -15,10 +15,44 @@ from app.repositories.base import BaseRepository, utcnow
 class ConnectorRepository(BaseRepository[Connector]):
     model = Connector
 
+    async def get_by_id_global(self, connector_id: str) -> Connector | None:
+        stmt = select(Connector).where(
+            Connector.id == connector_id,
+            Connector.deleted_at.is_(None),
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
+    async def list_by_type(
+        self,
+        *,
+        organization_id: str,
+        connector_type: ConnectorType,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[Connector]:
+        stmt = (
+            select(Connector)
+            .where(
+                *self._scoped_where(organization_id),
+                Connector.connector_type == connector_type,
+            )
+            .order_by(Connector.name)
+            .limit(limit)
+            .offset(offset)
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
+
     async def get_by_name(self, *, organization_id: str, name: str) -> Connector | None:
         stmt = select(Connector).where(
             *self._scoped_where(organization_id),
             Connector.name == name,
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
+    async def get_by_webhook_key(self, *, webhook_key: str) -> Connector | None:
+        stmt = select(Connector).where(
+            Connector.webhook_key == webhook_key,
+            Connector.deleted_at.is_(None),
         )
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
@@ -32,6 +66,10 @@ class ConnectorRepository(BaseRepository[Connector]):
         description: str | None = None,
         config: dict[str, Any] | None = None,
         credentials_ref: str | None = None,
+        credentials_encrypted: str | None = None,
+        webhook_key: str | None = None,
+        webhook_secret_encrypted: str | None = None,
+        webhook_enabled: bool = False,
         is_active: bool = True,
         metadata_json: dict[str, Any] | None = None,
     ) -> Connector:
@@ -44,6 +82,10 @@ class ConnectorRepository(BaseRepository[Connector]):
                 description=description,
                 config=config or {},
                 credentials_ref=credentials_ref,
+                credentials_encrypted=credentials_encrypted,
+                webhook_key=webhook_key,
+                webhook_secret_encrypted=webhook_secret_encrypted,
+                webhook_enabled=webhook_enabled,
                 is_active=is_active,
                 metadata_json=metadata_json or {},
             )

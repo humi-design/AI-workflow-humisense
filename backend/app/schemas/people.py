@@ -18,6 +18,14 @@ class DepartmentCreate(APIModel):
     is_active: bool = True
 
 
+class DepartmentUpdate(APIModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    code: str | None = Field(default=None, min_length=1, max_length=64)
+    description: str | None = None
+    parent_department_id: str | None = None
+    is_active: bool | None = None
+
+
 class DepartmentRead(APIModel):
     id: str
     organization_id: str
@@ -42,6 +50,20 @@ class EmployeeCreate(APIModel):
     employment_status: EmploymentStatus = EmploymentStatus.ACTIVE
     hired_at: date | None = None
     is_active: bool = True
+
+
+class EmployeeUpdate(APIModel):
+    employee_number: str | None = Field(default=None, min_length=1, max_length=64)
+    first_name: str | None = Field(default=None, min_length=1, max_length=80)
+    last_name: str | None = Field(default=None, min_length=1, max_length=80)
+    email: EmailStr | None = None
+    user_id: str | None = None
+    department_id: str | None = None
+    manager_employee_id: str | None = None
+    job_title: str | None = Field(default=None, max_length=120)
+    employment_status: EmploymentStatus | None = None
+    hired_at: date | None = None
+    is_active: bool | None = None
 
 
 class EmployeeRead(APIModel):

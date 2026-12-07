@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import jwt
 import pytest
 
 from app.core.errors import ForbiddenError, UnauthorizedError
@@ -64,9 +65,7 @@ def test_expired_token_is_rejected() -> None:
 
 def test_tampered_token_is_rejected() -> None:
     settings = build_settings()
-    token = create_access_token(
-        subject="user-1", organization_id="org-1", settings=settings
-    )
+    token = create_access_token(subject="user-1", organization_id="org-1", settings=settings)
     tampered = token[:-2] + ("aa" if token[-2:] != "aa" else "bb")
     with pytest.raises(UnauthorizedError):
         decode_access_token(tampered, settings)
@@ -75,11 +74,40 @@ def test_tampered_token_is_rejected() -> None:
 def test_token_from_another_audience_is_rejected() -> None:
     issuer_settings = build_settings()
     other_settings = build_settings(jwt_audience="other-api")
-    token = create_access_token(
-        subject="user-1", organization_id="org-1", settings=issuer_settings
-    )
+    token = create_access_token(subject="user-1", organization_id="org-1", settings=issuer_settings)
     with pytest.raises(UnauthorizedError):
         decode_access_token(token, other_settings)
+
+
+def test_token_from_another_issuer_is_rejected() -> None:
+    settings = build_settings()
+    other_settings = build_settings(jwt_issuer="https://other-issuer.example")
+    token = create_access_token(subject="user-1", organization_id="org-1", settings=other_settings)
+    with pytest.raises(UnauthorizedError):
+        decode_access_token(token, settings)
+
+
+def test_token_signed_with_another_algorithm_is_rejected() -> None:
+    settings = build_settings()
+    now = __import__("datetime").datetime.now(__import__("datetime").UTC)
+    claims = {
+        "sub": "user-1",
+        "org": "org-1",
+        "roles": [],
+        "iss": settings.jwt_issuer,
+        "aud": settings.jwt_audience,
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(minutes=5)).timestamp()),
+        "jti": "test-jti",
+        "typ": "access",
+    }
+    token = jwt.encode(
+        claims,
+        settings.secret_key.get_secret_value(),
+        algorithm="HS384",
+    )
+    with pytest.raises(UnauthorizedError):
+        decode_access_token(token, settings)
 
 
 def test_token_requires_organization() -> None:
@@ -107,3 +135,16 @@ def test_roles_are_checked_explicitly() -> None:
     principal = Principal(user_id="user-1", organization_id="org-1", roles=("admin",))
     assert principal.has_role("admin") is True
     assert principal.has_role("owner") is False
+
+
+def test_cors_preflight_allows_csrf_header(client) -> None:
+    response = client.options(
+        "/api/v1/auth/refresh",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "x-csrf-token",
+        },
+    )
+    assert response.status_code == 200
+    assert "x-csrf-token" in response.headers["access-control-allow-headers"].lower()

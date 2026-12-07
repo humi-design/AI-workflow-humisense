@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, File, Form, Query, Response, UploadFile, status
+from fastapi.responses import FileResponse
 
-from app.api.deps import DbSessionDep, PrincipalDep
+from app.api.deps import DbSessionDep, PrincipalDep, SettingsDep
+from app.core.errors import PayloadTooLargeError
 from app.schemas.collaboration import (
     ConversationCreate,
     ConversationRead,
     DocumentCreate,
     DocumentRead,
+    DocumentUpdate,
+    DocumentVersionRead,
     KnowledgeRecordCreate,
     KnowledgeRecordRead,
+    KnowledgeRecordUpdate,
     MessageCreate,
     MessageRead,
 )
@@ -41,9 +46,7 @@ async def create_conversation(
     return ConversationRead.model_validate(conversation)
 
 
-@router.get(
-    "/conversations", response_model=list[ConversationRead], summary="List conversations"
-)
+@router.get("/conversations", response_model=list[ConversationRead], summary="List conversations")
 async def list_conversations(
     principal: PrincipalDep,
     session: DbSessionDep,
@@ -106,6 +109,139 @@ async def list_messages(
 
 
 @router.post(
+    "/documents/upload",
+    response_model=DocumentRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Upload a document",
+)
+async def upload_document(
+    principal: PrincipalDep,
+    session: DbSessionDep,
+    settings: SettingsDep,
+    file: UploadFile = File(...),
+    title: str | None = Form(default=None),
+    document_type: str = Form(default="document"),
+    work_item_id: str | None = Form(default=None),
+    task_id: str | None = Form(default=None),
+) -> DocumentRead:
+    data = await file.read(settings.document_max_bytes + 1)
+    if len(data) > settings.document_max_bytes:
+        raise PayloadTooLargeError(
+            f"The document exceeds the {settings.document_max_bytes} byte limit."
+        )
+    document = await DocumentService(session, settings=settings).upload(
+        organization_id=principal.organization_id,
+        data=data,
+        filename=file.filename or "document",
+        content_type=file.content_type,
+        title=title,
+        document_type=document_type,
+        work_item_id=work_item_id,
+        task_id=task_id,
+        uploaded_by_user_id=principal.user_id,
+    )
+    return DocumentRead.model_validate(document)
+
+
+@router.post(
+    "/documents/{document_id}/versions",
+    response_model=DocumentRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Upload a new document version",
+)
+async def upload_document_version(
+    document_id: str,
+    principal: PrincipalDep,
+    session: DbSessionDep,
+    settings: SettingsDep,
+    file: UploadFile = File(...),
+) -> DocumentRead:
+    data = await file.read(settings.document_max_bytes + 1)
+    if len(data) > settings.document_max_bytes:
+        raise PayloadTooLargeError(
+            f"The document exceeds the {settings.document_max_bytes} byte limit."
+        )
+    document = await DocumentService(session, settings=settings).upload_version(
+        organization_id=principal.organization_id,
+        document_id=document_id,
+        data=data,
+        filename=file.filename or "document",
+        content_type=file.content_type,
+        uploaded_by_user_id=principal.user_id,
+    )
+    return DocumentRead.model_validate(document)
+
+
+@router.get(
+    "/documents/{document_id}/versions",
+    response_model=list[DocumentVersionRead],
+    summary="List document versions",
+)
+async def list_document_versions(
+    document_id: str, principal: PrincipalDep, session: DbSessionDep
+) -> list[DocumentVersionRead]:
+    document = await DocumentService(session).get_or_404(
+        organization_id=principal.organization_id, document_id=document_id
+    )
+    return [
+        DocumentVersionRead.model_validate(item)
+        for item in (document.metadata_json or {}).get("versions", [])
+    ]
+
+
+@router.get(
+    "/documents/{document_id}/download",
+    summary="Download a document version",
+)
+async def download_document(
+    document_id: str,
+    principal: PrincipalDep,
+    session: DbSessionDep,
+    settings: SettingsDep,
+    version: int | None = Query(default=None, ge=1),
+) -> FileResponse:
+    service = DocumentService(session, settings=settings)
+    document = await service.get_or_404(
+        organization_id=principal.organization_id, document_id=document_id
+    )
+    path, media_type, filename = service.resolve_download(document, version=version)
+    return FileResponse(path, media_type=media_type, filename=filename)
+
+
+@router.patch(
+    "/documents/{document_id}",
+    response_model=DocumentRead,
+    summary="Update document metadata",
+)
+async def update_document(
+    document_id: str,
+    payload: DocumentUpdate,
+    principal: PrincipalDep,
+    session: DbSessionDep,
+) -> DocumentRead:
+    document = await DocumentService(session).update(
+        organization_id=principal.organization_id,
+        document_id=document_id,
+        payload=payload,
+    )
+    return DocumentRead.model_validate(document)
+
+
+@router.delete(
+    "/documents/{document_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Archive a document",
+)
+async def delete_document(
+    document_id: str, principal: PrincipalDep, session: DbSessionDep
+) -> Response:
+    await DocumentService(session).delete(
+        organization_id=principal.organization_id, document_id=document_id
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
     "/documents",
     response_model=DocumentRead,
     status_code=status.HTTP_201_CREATED,
@@ -124,18 +260,24 @@ async def create_document(
 async def list_documents(
     principal: PrincipalDep,
     session: DbSessionDep,
+    q: str | None = Query(default=None, max_length=200),
+    document_type: str | None = Query(default=None, max_length=80),
+    status_filter: str | None = Query(default=None, alias="status", max_length=40),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> list[DocumentRead]:
     documents = await DocumentService(session).list(
-        organization_id=principal.organization_id, limit=limit, offset=offset
+        organization_id=principal.organization_id,
+        query=q,
+        document_type=document_type,
+        status=status_filter,
+        limit=limit,
+        offset=offset,
     )
     return [DocumentRead.model_validate(item) for item in documents]
 
 
-@router.get(
-    "/documents/{document_id}", response_model=DocumentRead, summary="Get a document"
-)
+@router.get("/documents/{document_id}", response_model=DocumentRead, summary="Get a document")
 async def get_document(
     document_id: str, principal: PrincipalDep, session: DbSessionDep
 ) -> DocumentRead:
@@ -168,11 +310,21 @@ async def create_knowledge_record(
 async def list_knowledge_records(
     principal: PrincipalDep,
     session: DbSessionDep,
+    q: str | None = Query(default=None, max_length=200),
+    knowledge_type: str | None = Query(default=None, max_length=80),
+    status_filter: str | None = Query(default=None, alias="status", max_length=40),
+    tag: str | None = Query(default=None, max_length=80),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> list[KnowledgeRecordRead]:
     records = await KnowledgeService(session).list(
-        organization_id=principal.organization_id, limit=limit, offset=offset
+        organization_id=principal.organization_id,
+        query=q,
+        knowledge_type=knowledge_type,
+        status=status_filter,
+        tag=tag,
+        limit=limit,
+        offset=offset,
     )
     return [KnowledgeRecordRead.model_validate(item) for item in records]
 
@@ -189,3 +341,36 @@ async def get_knowledge_record(
         organization_id=principal.organization_id, record_id=record_id
     )
     return KnowledgeRecordRead.model_validate(record)
+
+
+@router.patch(
+    "/knowledge-records/{record_id}",
+    response_model=KnowledgeRecordRead,
+    summary="Update a knowledge record",
+)
+async def update_knowledge_record(
+    record_id: str,
+    payload: KnowledgeRecordUpdate,
+    principal: PrincipalDep,
+    session: DbSessionDep,
+) -> KnowledgeRecordRead:
+    record = await KnowledgeService(session).update(
+        organization_id=principal.organization_id,
+        record_id=record_id,
+        payload=payload,
+    )
+    return KnowledgeRecordRead.model_validate(record)
+
+
+@router.delete(
+    "/knowledge-records/{record_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Archive a knowledge record",
+)
+async def delete_knowledge_record(
+    record_id: str, principal: PrincipalDep, session: DbSessionDep
+) -> Response:
+    await KnowledgeService(session).delete(
+        organization_id=principal.organization_id, record_id=record_id
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

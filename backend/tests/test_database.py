@@ -43,9 +43,9 @@ async def test_repository_creates_organization_and_user(db_session: AsyncSession
     assert organization.created_at is not None
     assert user.organization_id == organization.id
     assert await user_repo.count(organization_id=organization.id) == 1
-    assert (await user_repo.get_by_email(
-        organization_id=organization.id, email="engineer@acme.test"
-    )) is not None
+    assert (
+        await user_repo.get_by_email(organization_id=organization.id, email="engineer@acme.test")
+    ) is not None
 
 
 async def test_tenant_isolation_between_organizations(db_session: AsyncSession) -> None:
@@ -56,23 +56,22 @@ async def test_tenant_isolation_between_organizations(db_session: AsyncSession) 
     org_b = await org_repo.create(name="Beta", slug="beta")
     user_a = await user_repo.create(
         organization_id=org_a.id,
-        email="shared@example.test",
+        email="alpha@example.test",
         hashed_password="hash",
     )
     user_b = await user_repo.create(
         organization_id=org_b.id,
-        email="shared@example.test",
+        email="beta@example.test",
         hashed_password="hash",
     )
 
-    # The same email can exist in two tenants.
     assert user_a.id != user_b.id
-    assert await user_repo.get_by_email(
-        organization_id=org_a.id, email="shared@example.test"
-    ) is user_a
-    assert await user_repo.get_by_email(
-        organization_id=org_b.id, email="shared@example.test"
-    ) is user_b
+    assert (
+        await user_repo.get_by_email(organization_id=org_a.id, email="alpha@example.test") is user_a
+    )
+    assert (
+        await user_repo.get_by_email(organization_id=org_b.id, email="beta@example.test") is user_b
+    )
 
     # Cross-tenant reads return nothing.
     assert await user_repo.get(organization_id=org_b.id, entity_id=user_a.id) is None

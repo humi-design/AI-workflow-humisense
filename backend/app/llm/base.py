@@ -7,8 +7,9 @@ Adding a provider means implementing :class:`LLMProvider` and registering it in
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -33,6 +34,9 @@ class LLMRequest(BaseModel):
     temperature: float = Field(default=0.2, ge=0.0, le=2.0)
     max_tokens: int = Field(default=1024, ge=1, le=32768)
     metadata: dict[str, Any] = Field(default_factory=dict)
+    response_format: Literal["text", "json"] = "text"
+    json_schema: dict[str, Any] | None = None
+    schema_name: str = "structured_output"
 
 
 class TokenUsage(BaseModel):
@@ -46,6 +50,9 @@ class LLMResponse(BaseModel):
     model: str
     content: str
     usage: TokenUsage = Field(default_factory=TokenUsage)
+    cost_micros: int | None = None
+    request_id: str | None = None
+    finish_reason: str | None = None
 
 
 class LLMProviderError(AppError):
@@ -65,3 +72,8 @@ class LLMProvider(ABC):
     @abstractmethod
     async def health(self) -> bool:
         """Return whether the provider is configured and reachable."""
+
+    async def stream(self, request: LLMRequest) -> AsyncIterator[str]:
+        """Yield text deltas. Providers without streaming fall back to one chunk."""
+        response = await self.complete(request)
+        yield response.content

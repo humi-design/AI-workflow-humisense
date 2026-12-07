@@ -2,8 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feat/**"]
   pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   backend:
@@ -26,6 +30,10 @@ jobs:
           --health-retries=30
     env:
       TEST_DATABASE_URL: mysql+aiomysql://humisense:humisense_test_pw@127.0.0.1:3306/humisense_test?charset=utf8mb4
+      DATABASE_URL: mysql+aiomysql://humisense:humisense_test_pw@127.0.0.1:3306/humisense_test?charset=utf8mb4
+      SECRET_KEY: ci-only-secret-key-not-used-in-production-0123456789
+      ENVIRONMENT: test
+      LOG_LEVEL: WARNING
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -41,9 +49,22 @@ jobs:
       - name: Lint
         working-directory: backend
         run: ruff check .
+      - name: Migrations on fresh database
+        working-directory: backend
+        run: |
+          alembic upgrade head
+          alembic current
+          alembic check
+          alembic downgrade base
+          alembic upgrade head
       - name: Test
         working-directory: backend
-        run: python -m pytest
+        run: python -m pytest -q
+      - name: Dependency audit
+        working-directory: backend
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt
 
   frontend:
     name: Frontend
@@ -58,9 +79,30 @@ jobs:
       - name: Install dependencies
         working-directory: frontend
         run: npm ci
+      - name: Typecheck
+        working-directory: frontend
+        run: npm run typecheck
       - name: Test
         working-directory: frontend
-        run: npm test
+        run: npm test -- --run
       - name: Build
         working-directory: frontend
         run: npm run build
+      - name: Dependency audit
+        working-directory: frontend
+        run: npm audit --audit-level=high
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan for committed secrets
+        uses: trufflesecurity/trufflehog@main
+        with:
+          path: ./
+          base: ${{ github.event.repository.default_branch }}
+          head: HEAD
+          extra_args: --only-verified

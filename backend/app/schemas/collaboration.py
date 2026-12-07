@@ -76,6 +76,26 @@ class DocumentCreate(APIModel):
     metadata_json: dict[str, Any] = Field(default_factory=dict)
 
 
+class DocumentUpdate(APIModel):
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    document_type: str | None = Field(default=None, min_length=1, max_length=80)
+    status: DocumentStatus | None = None
+    work_item_id: str | None = None
+    task_id: str | None = None
+    metadata_json: dict[str, Any] | None = None
+
+
+class DocumentVersionRead(APIModel):
+    version: int
+    storage_key: str
+    checksum: str
+    size_bytes: int
+    mime_type: str
+    original_filename: str
+    uploaded_at: datetime
+    uploaded_by_user_id: str | None = None
+
+
 class DocumentRead(APIModel):
     id: str
     organization_id: str
@@ -110,6 +130,19 @@ class KnowledgeRecordCreate(APIModel):
     work_item_id: str | None = None
     task_id: str | None = None
     metadata_json: dict[str, Any] = Field(default_factory=dict)
+
+
+class KnowledgeRecordUpdate(APIModel):
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    content: str | None = Field(default=None, min_length=1)
+    summary: str | None = None
+    knowledge_type: str | None = Field(default=None, min_length=1, max_length=80)
+    tags: list[str] | None = None
+    status: KnowledgeStatus | None = None
+    document_id: str | None = None
+    work_item_id: str | None = None
+    task_id: str | None = None
+    metadata_json: dict[str, Any] | None = None
 
 
 class KnowledgeRecordRead(APIModel):

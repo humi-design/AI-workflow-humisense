@@ -2,27 +2,46 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 from app.api.v1.endpoints import (
+    ai,
+    auth,
+    canary,
     collaboration,
+    connectors,
     health,
     identity,
     industrial,
     integrations,
     meta,
+    ml,
     operations,
+    operations_platform,
+    organizations,
     people,
+    platform,
+    webhooks,
     work,
 )
+from app.security.authorization import authorize_request
 
-api_router = APIRouter()
+api_router = APIRouter(dependencies=[Depends(authorize_request)])
 api_router.include_router(health.router)
 api_router.include_router(meta.router)
+api_router.include_router(auth.router)
+api_router.include_router(organizations.router)
 api_router.include_router(work.router)
 api_router.include_router(people.router)
 api_router.include_router(identity.router)
+api_router.include_router(connectors.router)
+api_router.include_router(canary.router)
+api_router.include_router(webhooks.router)
 api_router.include_router(integrations.router)
 api_router.include_router(industrial.router)
 api_router.include_router(collaboration.router)
 api_router.include_router(operations.router)
+api_router.include_router(operations_platform.router)
+api_router.include_router(ai.router)
+api_router.include_router(ml.router)
+api_router.include_router(platform.router)

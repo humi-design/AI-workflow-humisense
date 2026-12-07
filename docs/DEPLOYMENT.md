@@ -112,11 +112,38 @@ DEBUG=false
 SECRET_KEY=<48+ random characters>
 DATABASE_URL=mysql+aiomysql://...
 CORS_ORIGINS=https://app.example.com
+CORS_ALLOW_CREDENTIALS=true
 ALLOWED_HOSTS=api.example.com
 LOG_LEVEL=INFO
 LOG_FORMAT=json
 DB_REQUIRE_ON_STARTUP=false
 ENABLE_DOCS=false
+ACCESS_TOKEN_TTL_MINUTES=15
+REFRESH_TOKEN_TTL_DAYS=30
+COOKIE_SECURE=true
+COOKIE_SAMESITE=lax
+COOKIE_DOMAIN=
+REQUIRE_EMAIL_VERIFICATION=true
+MFA_ENABLED=true
+STEP_UP_TTL_MINUTES=10
+WEBAUTHN_ENABLED=true
+WEBAUTHN_RP_ID=app.example.com
+WEBAUTHN_RP_NAME=Humisense Brain
+WEBAUTHN_ORIGIN=https://app.example.com
+EMAIL_TRANSPORT=smtp
+EMAIL_FROM_ADDRESS=no-reply@example.com
+EMAIL_FROM_NAME=Humisense Brain
+SMTP_HOST=mail.example.com
+SMTP_PORT=587
+SMTP_USERNAME=no-reply@example.com
+SMTP_PASSWORD=<smtp password>
+SMTP_USE_TLS=true
+SMTP_USE_SSL=false
+EMAIL_OUTBOX_BATCH_SIZE=50
+EMAIL_OUTBOX_MAX_ATTEMPTS=5
+EMAIL_DEDUP_WINDOW_MINUTES=5
+TRUST_FORWARDED_HEADERS=false
+TRUSTED_PROXY_IPS=
 ```
 
 Generate the secret:
@@ -154,7 +181,14 @@ cPanel → Cron Jobs. Use the absolute virtualenv Python and `cd` into the
 backend so `.env` and imports resolve:
 
 ```cron
+* * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run email-outbox >> /home/USER/logs/humisense-tasks.log 2>&1
 */5 * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run db-check >> /home/USER/logs/humisense-tasks.log 2>&1
+*/10 * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run connector-retry >> /home/USER/logs/humisense-tasks.log 2>&1
+*/15 * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run alert-evaluate >> /home/USER/logs/humisense-tasks.log 2>&1
+0 * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run provider-health >> /home/USER/logs/humisense-tasks.log 2>&1
+*/30 * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run ml-anomaly-scan >> /home/USER/logs/humisense-tasks.log 2>&1
+15 * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run approval-expiry >> /home/USER/logs/humisense-tasks.log 2>&1
+30 2 * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run retention-run >> /home/USER/logs/humisense-tasks.log 2>&1
 ```
 
 List available tasks:
@@ -190,6 +224,11 @@ curl -i -X OPTIONS https://api.example.com/api/v1/health \
 
 - The frontend loads and the System status card shows `Operational`.
 - The cron log contains a JSON line with `"task": "db-check"`.
+- Registration creates a pending row in `email_outbox`; the next
+  `email-outbox` cron run marks it `sent` or schedules a retry.
+- If SMTP is misconfigured, the row stays `failed` with `attempts` and
+  `next_attempt_at`; the API remains available and the failure is visible to
+  administrators. Fix SMTP, then run the task again.
 
 ## 6. Updates
 
@@ -207,7 +246,20 @@ cd frontend && npm ci && npm run build
 # upload dist/* to public_html
 ```
 
-## 7. Rollback
+## 7. Platform administrators
+
+Platform-level tenant lifecycle endpoints require `users.is_superuser = 1` in
+the database. There is no environment flag, seeded account or token role that
+grants this. Promote a real operator explicitly, with a change record:
+
+```sql
+UPDATE users SET is_superuser = 1 WHERE email = 'operator@example.com';
+```
+
+Every platform action writes an organization lifecycle event and an audit
+event. Demote the account when the operation is complete.
+
+## 8. Rollback
 
 ```bash
 cd /home/USER/humisense/backend
@@ -260,6 +312,33 @@ WantedBy=multi-user.target
 ```
 
 With one domain, use `/api/v1` as `VITE_API_BASE_URL`; no CORS entry is needed.
+
+### Authentication cookies with split subdomains
+
+`app.example.com` and `api.example.com` are same-site, so the default
+`COOKIE_SAMESITE=lax` refresh cookie is sent. The API must still allow
+credentialed CORS:
+
+```dotenv
+CORS_ORIGINS=https://app.example.com
+CORS_ALLOW_CREDENTIALS=true
+COOKIE_SECURE=true
+COOKIE_DOMAIN=.example.com
+```
+
+Set `COOKIE_DOMAIN` to the shared parent domain so the browser sends the
+refresh cookie to `api.example.com` and frontend JavaScript can read the
+non-HttpOnly CSRF cookie from `app.example.com`. The frontend client sends
+`credentials: "include"`. Build it with
+`VITE_API_BASE_URL=https://api.example.com/api/v1`. If the frontend and API are
+on different registrable domains (for example `app.example.net` and
+`api.example.com`), use `COOKIE_SAMESITE=none` **and** `COOKIE_SECURE=true`;
+browsers reject `SameSite=None` without `Secure`, and third-party cookie
+blocking may still prevent refresh. Prefer subdomains of one parent domain.
+
+The refresh cookie is scoped to `/api/v1/auth`, so it is not sent to data
+routes. Access tokens stay in memory in the browser and are sent as bearer
+headers.
 
 ## Operational notes
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.models.enums import EmploymentStatus
 from app.models.people import Department, Employee
@@ -20,6 +20,22 @@ class DepartmentRepository(BaseRepository[Department]):
             Department.code == code,
         )
         return (await self._session.execute(stmt)).scalar_one_or_none()
+
+    async def search(
+        self, *, organization_id: str, query: str | None = None, limit: int = 100, offset: int = 0
+    ) -> list[Department]:
+        conditions = self._scoped_where(organization_id)
+        if query:
+            pattern = f"%{query.strip()}%"
+            conditions.append(or_(Department.name.like(pattern), Department.code.like(pattern)))
+        stmt = (
+            select(Department)
+            .where(*conditions)
+            .order_by(Department.name)
+            .limit(limit)
+            .offset(offset)
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
 
     async def create(
         self,
@@ -46,9 +62,7 @@ class DepartmentRepository(BaseRepository[Department]):
 class EmployeeRepository(BaseRepository[Employee]):
     model = Employee
 
-    async def get_by_number(
-        self, *, organization_id: str, employee_number: str
-    ) -> Employee | None:
+    async def get_by_number(self, *, organization_id: str, employee_number: str) -> Employee | None:
         stmt = select(Employee).where(
             *self._scoped_where(organization_id),
             Employee.employee_number == employee_number,
@@ -61,6 +75,37 @@ class EmployeeRepository(BaseRepository[Employee]):
             Employee.email == email,
         )
         return (await self._session.execute(stmt)).scalar_one_or_none()
+
+    async def search(
+        self,
+        *,
+        organization_id: str,
+        query: str | None = None,
+        department_id: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[Employee]:
+        conditions = self._scoped_where(organization_id)
+        if query:
+            pattern = f"%{query.strip()}%"
+            conditions.append(
+                or_(
+                    Employee.first_name.like(pattern),
+                    Employee.last_name.like(pattern),
+                    Employee.email.like(pattern),
+                    Employee.employee_number.like(pattern),
+                )
+            )
+        if department_id:
+            conditions.append(Employee.department_id == department_id)
+        stmt = (
+            select(Employee)
+            .where(*conditions)
+            .order_by(Employee.last_name, Employee.first_name)
+            .limit(limit)
+            .offset(offset)
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
 
     async def list_for_department(
         self, *, organization_id: str, department_id: str, limit: int = 50, offset: int = 0

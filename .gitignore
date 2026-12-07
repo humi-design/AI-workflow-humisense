@@ -20,8 +20,12 @@ dist/
 # Node
 node_modules/
 frontend/dist/
+backend/var/
 .vite/
 *.tsbuildinfo
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
 
 # Tooling and OS noise
 *.log

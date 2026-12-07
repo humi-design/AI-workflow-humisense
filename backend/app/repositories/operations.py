@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import select
 
 from app.models.enums import NotificationStatus
@@ -19,6 +21,9 @@ class AuditEventRepository(BaseRepository[AuditEvent]):
         entity_type: str | None = None,
         entity_id: str | None = None,
         action: str | None = None,
+        actor_user_id: str | None = None,
+        occurred_from: datetime | None = None,
+        occurred_to: datetime | None = None,
         limit: int = 100,
         offset: int = 0,
     ) -> list[AuditEvent]:
@@ -29,6 +34,12 @@ class AuditEventRepository(BaseRepository[AuditEvent]):
             conditions.append(AuditEvent.entity_id == entity_id)
         if action:
             conditions.append(AuditEvent.action == action)
+        if actor_user_id:
+            conditions.append(AuditEvent.actor_user_id == actor_user_id)
+        if occurred_from:
+            conditions.append(AuditEvent.occurred_at >= occurred_from)
+        if occurred_to:
+            conditions.append(AuditEvent.occurred_at <= occurred_to)
         stmt = (
             select(AuditEvent)
             .where(*conditions)

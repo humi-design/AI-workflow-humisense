@@ -28,7 +28,212 @@ def _build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("list", help="List registered tasks")
     run_parser = subparsers.add_parser("run", help="Run a registered task")
     run_parser.add_argument("name", help="Task name")
+    platform_parser = subparsers.add_parser(
+        "platform-admin", help="Explicitly provision platform administrators"
+    )
+    platform_parser.add_argument("action", choices=["grant", "revoke", "list"])
+    platform_parser.add_argument("email", nargs="?")
+    limits_parser = subparsers.add_parser(
+        "rate-limits", help="Inspect or clear authentication abuse buckets"
+    )
+    limits_parser.add_argument("action", choices=["clear"])
+    limits_parser.add_argument("--scope", default="register-ip")
+    demo_parser = subparsers.add_parser(
+        "seed-demo", help="Create the clearly labelled local demo tenant"
+    )
+    demo_parser.add_argument(
+        "--reset", action="store_true", help="Delete and reseed the demo tenant"
+    )
+    canary_parser = subparsers.add_parser(
+        "seed-canary", help="Create and sync a clearly labelled simulated Canary connection"
+    )
+    canary_parser.add_argument(
+        "--scenario",
+        default="mixed",
+        choices=["normal", "drift", "missing", "poor_quality", "outlier", "mixed"],
+    )
+    canary_parser.add_argument("--history-hours", type=int, default=6)
     return parser
+
+
+async def _platform_admin(action: str, email: str | None, settings: Settings) -> int:
+    from app.repositories.user import UserRepository
+
+    database = Database(
+        settings.database_url,
+        echo=settings.db_echo,
+        pool_size=settings.db_pool_size,
+        max_overflow=settings.db_max_overflow,
+        pool_recycle_seconds=settings.db_pool_recycle_seconds,
+        connect_timeout_seconds=settings.db_connect_timeout_seconds,
+    )
+    try:
+        async with database.session_factory()() as session:
+            repo = UserRepository(session)
+            if action == "list":
+                users = await repo.list_platform_admins()
+                for user in users:
+                    print(f"{user.email}\t{user.id}")
+                return 0
+            if not email:
+                print("email is required for grant/revoke", file=sys.stderr)
+                return 2
+            user = await repo.get_by_email_global(email)
+            if user is None:
+                print("user not found", file=sys.stderr)
+                return 1
+            user.is_superuser = action == "grant"
+            await session.commit()
+            print(f"{user.email}\tplatform_admin={user.is_superuser}")
+            return 0
+    finally:
+        await database.dispose()
+
+
+async def _rate_limits(action: str, scope: str, settings: Settings) -> int:
+    from sqlalchemy import delete
+
+    from app.models.security import RateLimitBucket
+
+    database = Database(
+        settings.database_url,
+        echo=settings.db_echo,
+        pool_size=settings.db_pool_size,
+        max_overflow=settings.db_max_overflow,
+        pool_recycle_seconds=settings.db_pool_recycle_seconds,
+        connect_timeout_seconds=settings.db_connect_timeout_seconds,
+    )
+    try:
+        async with database.session_factory()() as session:
+            if action == "clear":
+                await session.execute(
+                    delete(RateLimitBucket).where(RateLimitBucket.action == scope)
+                )
+                await session.commit()
+                print(f"cleared rate-limit buckets for {scope}")
+            return 0
+    finally:
+        await database.dispose()
+
+
+async def _seed_demo(reset: bool, settings: Settings) -> int:
+    from app.demo import DEMO_PASSWORD, DEMO_SLUG, seed_demo
+
+    database = Database(
+        settings.database_url,
+        echo=settings.db_echo,
+        pool_size=settings.db_pool_size,
+        max_overflow=settings.db_max_overflow,
+        pool_recycle_seconds=settings.db_pool_recycle_seconds,
+        connect_timeout_seconds=settings.db_connect_timeout_seconds,
+    )
+    try:
+        async with database.session_factory()() as session:
+            organization_id = await seed_demo(session, settings=settings, reset=reset)
+        print(f"demo organization: {DEMO_SLUG} ({organization_id})")
+        print("demo login: owner@humisense.demo")
+        print(f"demo password: {DEMO_PASSWORD}")
+        print("all demo records are labelled SIMULATED")
+        return 0
+    except Exception:
+        logger.exception("demo_seed_failed")
+        return 1
+    finally:
+        await database.dispose()
+
+
+async def _seed_canary(scenario: str, history_hours: int, settings: Settings) -> int:
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import select
+
+    from app.demo import DEMO_SLUG, seed_demo
+    from app.models.integration import Connector
+    from app.models.organization import Organization
+    from app.schemas.canary import CanaryConnectionCreate, CanaryTagSelection
+    from app.services.canary import CanaryService
+
+    if settings.environment == "production":
+        print("seed-canary is disabled in production", file=sys.stderr)
+        return 1
+    database = Database(
+        settings.database_url,
+        echo=settings.db_echo,
+        pool_size=settings.db_pool_size,
+        max_overflow=settings.db_max_overflow,
+        pool_recycle_seconds=settings.db_pool_recycle_seconds,
+        connect_timeout_seconds=settings.db_connect_timeout_seconds,
+    )
+    try:
+        async with database.session_factory()() as session:
+            organization = (
+                await session.execute(select(Organization).where(Organization.slug == DEMO_SLUG))
+            ).scalar_one_or_none()
+            if organization is None:
+                organization_id = await seed_demo(session, settings=settings)
+                await session.commit()
+            else:
+                organization_id = organization.id
+            existing = (
+                await session.execute(
+                    select(Connector).where(
+                        Connector.organization_id == organization_id,
+                        Connector.name == "Canary Demo Historian",
+                    )
+                )
+            ).scalar_one_or_none()
+            service = CanaryService(session, settings=settings)
+            if existing is None:
+                connection = await service.create_connection(
+                    organization_id=organization_id,
+                    payload=CanaryConnectionCreate(
+                        name="Canary Demo Historian",
+                        description="SIMULATED Canary Views API connection for local verification.",
+                        site_id="humisense-demo",
+                        view="Humisense Demo Plant",
+                        path="HumisenseDemo",
+                        auth_method="anonymous",
+                        historical_window_hours=max(1, history_hours),
+                        live_enabled=True,
+                        simulation=True,
+                        simulation_scenario=scenario,
+                    ),
+                )
+                connector_id = connection.id
+            else:
+                connector_id = existing.id
+            discovery = await service.discover(
+                organization_id=organization_id, connector_id=connector_id
+            )
+            await service.select_tags(
+                organization_id=organization_id,
+                connector_id=connector_id,
+                payload=CanaryTagSelection(
+                    source_tag_ids=discovery.tags, selected=True, monitoring_enabled=True
+                ),
+            )
+            end = datetime.now(UTC).replace(tzinfo=None)
+            result = await service.sync(
+                organization_id=organization_id,
+                connector_id=connector_id,
+                start_time=(end - timedelta(hours=max(1, history_hours))).isoformat(),
+                end_time=end.isoformat(),
+            )
+            await session.commit()
+            print(f"simulated canary connector: {connector_id}")
+            print(f"discovered tags: {len(discovery.tags)}")
+            print(
+                f"sync: status={result.status} received={result.records_received} "
+                f"inserted={result.records_ingested} duplicate={result.records_duplicate} "
+                f"missing={result.records_missing}"
+            )
+            print("all simulated readings are labelled SIMULATED")
+            return 0
+    except Exception:
+        logger.exception("canary_seed_failed")
+        return 1
+    finally:
+        await database.dispose()
 
 
 async def _execute(name: str, settings: Settings) -> int:
@@ -45,10 +250,33 @@ async def _execute(name: str, settings: Settings) -> int:
         connect_timeout_seconds=settings.db_connect_timeout_seconds,
     )
     context = TaskContext(settings=settings, database=database, logger=logging.getLogger("tasks"))
+    from datetime import UTC, datetime
+
+    from app.models.platform import TaskRun
+
+    started = datetime.now(UTC).replace(tzinfo=None)
+    async with database.session_factory()() as session:
+        run = TaskRun(task_name=name, status="running", started_at=started)
+        session.add(run)
+        await session.commit()
+        run_id = run.id
     try:
         await task.handler(context)
+        async with database.session_factory()() as session:
+            record = await session.get(TaskRun, run_id)
+            if record is not None:
+                record.status = "succeeded"
+                record.completed_at = datetime.now(UTC).replace(tzinfo=None)
+                await session.commit()
         return 0
-    except Exception:
+    except Exception as exc:
+        async with database.session_factory()() as session:
+            record = await session.get(TaskRun, run_id)
+            if record is not None:
+                record.status = "failed"
+                record.completed_at = datetime.now(UTC).replace(tzinfo=None)
+                record.error_message = str(exc)[:2000]
+                await session.commit()
         logger.exception("task_failed", extra={"event": "task_failed", "task": name})
         return 1
     finally:
@@ -63,6 +291,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         for task in list_tasks():
             print(f"{task.name}\t{task.description}")
         return 0
+    if args.command == "platform-admin":
+        return asyncio.run(_platform_admin(args.action, args.email, settings))
+    if args.command == "rate-limits":
+        return asyncio.run(_rate_limits(args.action, args.scope, settings))
+    if args.command == "seed-demo":
+        return asyncio.run(_seed_demo(args.reset, settings))
+    if args.command == "seed-canary":
+        return asyncio.run(_seed_canary(args.scenario, args.history_hours, settings))
     return asyncio.run(_execute(args.name, settings))
 
 

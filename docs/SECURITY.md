@@ -2,18 +2,29 @@
 
 ## Status of this release
 
-This release establishes the security foundation and the Layer 02 data
-architecture. It deliberately contains:
+This release establishes the security foundation, the Layer 02 data
+architecture, the connector platform, Layer 05A authentication and the Layer 05B
+tenant-security hardening. It contains:
 
-- **no login endpoints** and **no fake authentication**;
-- **no seeded users, passwords or API keys**;
+- registration, login, logout, refresh rotation, revocation, password reset,
+  email verification, invitations and organization switching;
+- optional TOTP MFA with hashed one-time recovery codes and an organization
+  enforcement policy;
+- WebAuthn passkeys for passwordless sign-in and strong authentication;
+- short-lived step-up re-authentication for sensitive tenant and platform
+  actions;
+- database-backed rate limits, account lockout with capped exponential backoff
+  and security-event deduplication;
+- a durable email outbox for verification, reset, invitation and security mail,
+  with optional per-tenant SMTP and encrypted credentials;
+- platform-operator tenant lifecycle controls gated by `users.is_superuser`;
+- **no fake authentication** and **no seeded users, passwords or API keys**;
 - **no trust in client-supplied tenant, user or role headers**;
-- data routes that require a **signed bearer JWT** and reject missing or
-  invalid credentials with `401`.
+- data routes that require a **signed bearer JWT bound to a server-side
+  session**, and reject missing, revoked, expired or cross-tenant credentials.
 
-Password hashing, JWT issuance/verification and tenant authorization helpers
-exist as primitives. The authentication slice must issue real tokens through a
-login flow; it must not bypass the existing `get_principal` dependency.
+Every protected request passes through `get_principal`, which re-checks the
+session, user, organization and active membership against the database.
 
 ## Assets
 
@@ -54,8 +65,8 @@ login flow; it must not bypass the existing `get_principal` dependency.
 - Services validate every referenced foreign key (employee, task, user,
   machine, connector, document, …) against the caller's organization before a
   write. A guessed cross-tenant id returns `404`.
-- Tests cover cross-tenant reads and writes, per-tenant unique constraints,
-  soft-delete filtering and `X-Organization-Id` / `X-Tenant-Id` spoofing.
+- Tests cover cross-tenant reads and writes, global user identity, soft-delete
+  filtering and `X-Organization-Id` / `X-Tenant-Id` spoofing.
 
 Correct pattern used by every data route:
 
@@ -69,19 +80,81 @@ async def list_work_items(
     )
 ```
 
-### Authentication and authorization primitives
+### Authentication and authorization
 
 - Passwords: Argon2id through `pwdlib`, minimum length 10, malformed hashes fail
-  closed.
-- Tokens: JWT signed with the configured algorithm (HS256 by default).
-- Decoding enforces issuer, audience, expiry, issue time, subject and
-  organization claims (`org`), and the `typ == "access"` marker.
-- Tokens carry `jti` for future revocation and `roles` for coarse authorization.
-- `Principal.has_role()` exists; role checks must be explicit per route.
-- Role/permission tables exist, but token role claims are authoritative until
-  the authentication slice resolves roles from the database. `AdminPrincipalDep`
-  requires the `admin` claim; creating global permissions requires the
-  `superadmin` claim.
+  closed. Password hashes are never returned by an API.
+- Access tokens: JWT signed with the configured algorithm (HS256 by default),
+  15-minute default TTL. Decoding enforces issuer, audience, expiry, issue time,
+  subject, organization claim (`org`), session id (`sid`), `jti` and the
+  `typ == "access"` marker.
+- Every request loads the `AuthSession` by `sid` and rejects it unless it is
+  active, unexpired, belongs to the same user and organization, and has not
+  been replaced. The `jti` is also checked against `revoked_access_tokens`.
+- Refresh tokens are random 256-bit values. Only their SHA-256 hash is stored.
+  Refresh rotates the token: the old session is marked replaced and a new
+  session is created in the same family. Replaying an old token revokes the
+  entire family.
+- Refresh and logout require a double-submit CSRF check: the non-HttpOnly
+  `humisense_csrf` cookie must equal the `X-CSRF-Token` header.
+- Logout revokes the access token `jti` and the session; `logout-all` revokes
+  every active session for the user. Password reset also revokes all sessions.
+  A user can list sessions and revoke an individual session; revoking the
+  current session clears the refresh and CSRF cookies.
+- Users are globally unique by email. Organization membership is a separate
+  table with `active`, `invited`, `suspended` and `removed` states. A token for
+  an organization without an active membership is rejected with `403`.
+- Login failures return one generic message for unknown email, wrong password,
+  inactive account or inactive membership, so they do not disclose account
+  existence. Existing users must prove their password when accepting an
+  invitation to another organization.
+- Authorization is permission-based. `app/security/authorization.py` maps each
+  route and method to a permission; the principal's permissions are resolved
+  from `user_roles → role_permissions → permissions` in the database. Roles are
+  never trusted from the token or a request header.
+- Default roles are `owner`, `admin`, `superadmin`, `operator`, `approver` and
+  `member`. Only `owner` and `superadmin` receive `admin.access`, which is
+  required to create global permissions.
+- Role assignment requires `role.manage`. An administrator cannot grant the
+  `owner` or `superadmin` role, and cannot suspend or remove an owner; only an
+  owner or platform administrator can do that. A role can only contain
+  permissions the actor already holds, so an administrator cannot create a
+  role with `admin.access` and assign it to themselves.
+- Login failures, lockouts, MFA enrollment/verification/reauthentication
+  failures, refresh reuse, logout, password reset, email verification,
+  membership changes, role changes, platform lifecycle actions and approval
+  decisions are audited. Audit writes for failed security actions are committed
+  before the error is raised.
+- Credential endpoints are rate limited by IP and, where applicable, account or
+  email. Buckets are stored in MySQL so limits survive process restarts and work
+  across Passenger workers. Repeated login failures lock the account with
+  capped exponential backoff; `USER_MANAGE` holders can clear the lock.
+- MFA challenges are short-lived signed tokens. A successful challenge is
+  consumed once through `revoked_access_tokens`; replay returns `401`. Recovery
+  codes are Argon2id-hashed, single-use and shown once.
+- WebAuthn challenges are random, stored server-side, bound to one user and
+  purpose, expire after five minutes and are consumed once. Registration and
+  deletion require the current password. Passkey public keys and signature
+  counters are stored; private keys never leave the authenticator.
+- Step-up tokens are short-lived JWTs bound to the user, organization and
+  session. Platform lifecycle changes and tenant SMTP changes require one.
+  Step-up tokens are not accepted for another session.
+- Organization-level `mfa_required` is enforced in `get_principal`. A principal
+  without an enabled authenticator can only read its profile, current
+  organization and MFA endpoints until enrollment completes.
+- Platform administration is not a tenant role. It requires the database
+  `is_superuser` flag, and every lifecycle action writes an organization
+  lifecycle event and an audit event.
+- Email is queued in the same transaction as the business change. Delivery is
+  retried with backoff by the `email-outbox` task; a provider failure cannot
+  roll back or lose an invitation, reset or verification token.
+- Tenant SMTP passwords are encrypted at rest with a domain-separated key and
+  are never returned by the API. Outbox messages use a stable `Message-ID`
+  across retries so receiving providers can de-duplicate. Delivery remains
+  at-least-once.
+- Forwarded headers are ignored unless `TRUST_FORWARDED_HEADERS=true` and the
+  immediate peer is listed in `TRUSTED_PROXY_IPS`. This prevents a client from
+  forging its IP to bypass rate limits.
 
 ### Input validation
 
@@ -96,6 +169,8 @@ async def list_work_items(
 ### HTTP hardening
 
 - `TrustedHostMiddleware` with an explicit allow-list.
+- Request body size limits, request-id validation and a fixed JSON error
+  envelope.
 - CORS allow-list; wildcard origins are rejected in production and cannot be
   combined with credentials.
 - `X-Content-Type-Options: nosniff`
@@ -164,30 +239,62 @@ async def list_work_items(
 - [ ] Cron uses the absolute virtualenv Python
 - [ ] Backups tested, including restore
 - [ ] Provider keys scoped to the minimum required permissions
-- [ ] `alembic current` equals `head` after deployment
+- [ ] `alembic current` equals `b2c3d4e5f6a7` (or the current head) after deployment
+- [ ] `EMAIL_TRANSPORT=smtp` configured and the `email-outbox` cron runs every minute
+- [ ] `MFA_ENABLED=true`; decide whether each organization sets `mfa_required`
+- [ ] `WEBAUTHN_RP_ID` is the production domain and `WEBAUTHN_ORIGIN` is the exact HTTPS origin
+- [ ] `STEP_UP_TTL_MINUTES` is short (10 minutes by default)
+- [ ] `TRUST_FORWARDED_HEADERS` is `false` unless the host proxy IPs are listed
+- [ ] Platform operators are explicit, minimal and demoted after use
 
 ## Threat model (STRIDE summary)
 
 | Threat | Current mitigation | Next step |
 | --- | --- | --- |
-| Spoofing | Signed JWT required on data routes; no header trust | Login, refresh rotation, MFA |
-| Tampering | Pydantic validation, parameterized SQL, signed JWT | Tamper-evident audit storage |
+| Spoofing | Signed JWT bound to a server-side session, active membership check, no header trust, TOTP MFA, WebAuthn passkeys, one-time challenges | Per-tenant identity-provider federation |
+| Tampering | Pydantic validation, parameterized SQL, signed JWT, CSRF double submit | Tamper-evident audit storage |
 | Repudiation | Request ids, structured logs, persisted audit events | Append-only audit retention and export |
-| Information disclosure | Error sanitization, tenant-scoped queries and reference checks, secret masking | Field-level encryption for connector credentials |
-| Denial of service | DB pool limits, health timeouts | Rate limiting and request size limits |
-| Elevation of privilege | Explicit tenant and role helpers | Central policy layer and tests per route |
+| Information disclosure | Error sanitization, tenant-scoped queries and reference checks, secret masking | Per-tenant encryption keys for connector credentials |
+| Denial of service | DB pool limits, health timeouts, database-backed rate limits, account lockout, body-size limits | Edge/WAF rate limiting and per-tenant quotas |
+| Elevation of privilege | Database-resolved permissions, central route map, no client role trust, `is_superuser` platform gate, step-up re-authentication for sensitive changes | Tests for every new route and permission |
 
 ## Authentication roadmap
 
+Implemented:
+
 1. `POST /api/v1/auth/login` with Argon2 verification and generic error messages.
 2. Short-lived access tokens plus rotating refresh tokens stored hashed.
-3. Token revocation by `jti` and per-user session limits.
+3. Token revocation by `jti`, logout-all and per-session state.
 4. Password reset with single-use, expiring tokens.
-5. Rate limiting and lockout for credential endpoints.
-6. Optional MFA (TOTP) for administrators.
-7. Organization invitation and role management.
+5. Organization invitations, membership states and role management.
+6. CSRF protection for cookie-bearing refresh and logout calls.
 
-Until this slice lands, no route may claim to be authenticated.
+Hardening delivered in Layer 05A:
+
+1. ~~Rate limiting and lockout for credential endpoints.~~ Implemented in Layer
+   05A with database-backed buckets.
+2. ~~Optional MFA (TOTP) for administrators.~~ Implemented in Layer 05A,
+   including organization-level enforcement and recovery codes.
+3. ~~SMTP delivery for password reset, verification and invitation tokens.~~
+   Implemented through the durable email outbox and `email-outbox` cron task.
+
+Hardening delivered in Layer 05B:
+
+1. ~~Per-session revocation.~~ Implemented in the API and security panel.
+2. ~~Per-tenant SMTP and branding.~~ Implemented with encrypted credentials and
+   a delivery dashboard.
+3. ~~WebAuthn passkeys and step-up authentication.~~ Implemented with one-time
+   server-side challenges and session-bound step-up tokens.
+
+Remaining production hardening:
+
+1. ~~Suspicious-login notifications.~~ Security events create administrator
+   notifications; optional email alerts are controlled by
+   `SECURITY_ALERT_EMAIL_ENABLED`.
+2. Tamper-evident audit retention and export to object storage.
+3. Per-tenant encryption keys for connector credentials.
+4. Edge/WAF rate limiting and per-tenant quotas.
+5. Identity-provider federation (SAML/OIDC) for enterprise tenants.
 
 ## Data protection
 
@@ -196,6 +303,10 @@ Until this slice lands, no route may claim to be authenticated.
 - Define retention per organization before persisting prompts or embeddings.
 - Do not send tenant data to an LLM provider without an explicit data-processing
   agreement and a documented retention policy.
+- Connector credentials and webhook secrets are encrypted with Fernet at rest
+  (`CONNECTOR_ENCRYPTION_KEY`, falling back to `SECRET_KEY`) and are never
+  returned by API schemas. Public webhook receivers require an HMAC-SHA256
+  signature over the raw body plus a fresh timestamp.
 - Prefer per-tenant encryption keys for connector credentials in a future
   release.
 
@@ -204,3 +315,25 @@ Until this slice lands, no route may claim to be authenticated.
 Security issues should be reported privately to the Humisense security owner.
 Do not open a public issue containing exploit details, credentials or customer
 data.
+
+## Milestone 05A–05E security audit additions
+
+- Approval separation of duties: a requester cannot decide their own approval;
+  the service returns `403` before any status transition.
+- Token validation tests now cover wrong issuer, wrong signing algorithm,
+  expiry, tampering and audience mismatch.
+- Single-use token tests cover password-reset reuse, invitation reuse and MFA
+  recovery-code reuse.
+- Cross-tab logout uses `BroadcastChannel` and never broadcasts access or
+  refresh tokens. Refresh-token rotation remains server-side and row-locked;
+  two tabs can still race and revoke a family, which is documented as a known
+  limitation rather than hidden.
+- Canary credentials support a scoped API token or Windows credentials. Tokens
+  are never logged, and the adapter fails closed on any non-`Good` Canary
+  response. Do not expose a historian directly to the internet.
+- CI adds `pip-audit`, `npm audit --audit-level=high` and TruffleHog.
+
+Remaining security blockers are listed in
+[`KNOWN_LIMITATIONS.md`](KNOWN_LIMITATIONS.md): tamper-evident audit export,
+per-tenant encryption keys, edge quotas, enterprise identity federation and
+real deployment/restore verification.

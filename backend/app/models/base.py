@@ -37,9 +37,7 @@ class TimestampMixin:
 class SoftDeleteMixin:
     """Marks a record as deleted without physically removing history."""
 
-    deleted_at: Mapped[datetime | None] = mapped_column(
-        DateTime, nullable=True, index=True
-    )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
 
 
 def enum_type(enum_cls: type[PyEnum]) -> Enum:

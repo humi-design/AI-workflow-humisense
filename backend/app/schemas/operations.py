@@ -11,7 +11,7 @@ from app.schemas.common import APIModel
 
 class AuditEventRead(APIModel):
     id: str
-    organization_id: str
+    organization_id: str | None = None
     actor_user_id: str | None = None
     actor_type: ActorType
     action: str

@@ -6,10 +6,13 @@ Humisense Brain is the operating layer for industrial AI: it connects plant and
 enterprise systems, turns signals into insight, coordinates agents and
 workflows, and preserves organizational memory.
 
-This document describes the platform architecture and the Layer 02 core data
-foundation. Capability modules (`connectors`, `intelligence`, `ml`, `agents`,
-`workflows`, `memory`) remain contracts; the data model below is what
-subsequent layers build on.
+This document describes the platform architecture, the Layer 02 core data
+foundation, the Layer 04 connector platform and the Layer 05A authentication and
+multi-tenant security slice. `connectors` now has a shared
+registry and ingestion pipeline plus operational CSV, signed-webhook and
+Canary Views Read API adapters; `intelligence`, `ml`, `agents`, `workflows`
+and `memory` remain contracts. The Canary adapter is fixture-tested and its
+live historian verification is blocked until a customer endpoint is available.
 
 ## System context
 
@@ -60,8 +63,8 @@ without rewriting callers.
 | `app/repositories` | Persistence | Organization-scoped queries |
 | `app/models` | Domain data | SQLAlchemy models and mixins |
 | `app/database` | Infrastructure | Async engine, session factory, base |
-| `app/security` | Cross-cutting | Hashing, JWT, explicit principal |
-| `app/connectors` | Integration | Industrial and enterprise adapters |
+| `app/security` | Cross-cutting | Argon2 hashing, JWT sessions, CSRF, permission map, explicit principal |
+| `app/connectors` | Integration | Connector contracts, registry, adapters, config models |
 | `app/intelligence` | Domain | Insight generation |
 | `app/llm` | AI | Provider-neutral gateway |
 | `app/ml` | Data science | Models and feature pipelines |
@@ -147,7 +150,7 @@ tenant-scoped.
 | --- | --- |
 | Tenancy and access | `organizations`, `users`, `roles`, `permissions`, `role_permissions`, `user_roles` |
 | People | `departments`, `employees` |
-| Integration | `connectors`, `connected_accounts`, `source_events` |
+| Integration | `connectors`, `connected_accounts`, `source_events`, `connector_runs`, `connector_deliveries`, `connector_quarantines` |
 | Work and AI | `work_items`, `tasks`, `ai_executions`, `approvals` |
 | Collaboration | `conversations`, `messages`, `documents`, `knowledge_records` |
 | Industrial | `production_lines`, `machines`, `industrial_tags`, `sensor_readings`, `anomalies`, `recommendations` |
@@ -233,7 +236,9 @@ was authorized even if the task changes.
 - `Principal` in `app/security/context.py` is constructed only from verified
   credentials. `ensure_organization_access()` rejects cross-tenant access.
 - Data routes use `get_principal` in `app/api/deps.py`: it verifies the bearer
-  JWT, then builds `Principal(user_id, organization_id, roles)`.
+  JWT, loads the server-side session, checks the revocation list, requires an
+  active membership, resolves permissions from the database and builds
+  `Principal(user_id, organization_id, roles, permissions, session_id)`.
 - No code reads `X-Organization-Id`, `X-Tenant-Id` or similar headers. They are
   listed in `UNTRUSTED_TENANT_HEADERS` as an explicit anti-pattern.
 - Services validate every referenced id (employee, task, machine, connector,
@@ -310,13 +315,80 @@ without Node.js.
    inward, do not import `api`.
 4. **New LLM provider**: implement `LLMProvider`, register it in
    `app/llm/registry.py`, add settings and tests.
-5. **New connector**: implement `Connector`, register it at startup, and pass a
-   `ConnectorContext` carrying the organization id.
+5. **New connector**: subclass `ConnectorDefinition`, register it in
+   `app/connectors/bootstrap.py`, and read tenant values from `ConnectorContext`.
+   Do not bypass `ConnectorIngestionService` for delivery idempotency,
+   quarantine or retries.
+
+## Connector ingestion flow
+
+```
+CSV upload / signed webhook / future poll
+  → connector receive() or fetch()
+  → RawRecord[]
+  → normalize() → NormalizedRecord
+  → validate()
+  → delivery identity (tenant + connector + source + event + record id)
+  → source event (unique per tenant)
+  → optional work item
+  → run counters, connector health, audit event
+```
+
+Failures split into data errors (quarantine immediately) and transient errors
+(exponential backoff, then quarantine). The `connector-retry` cron task
+replays due deliveries. The public webhook path authenticates the raw body with
+an HMAC secret; no bearer token or tenant header is accepted there.
+
+## Authentication and tenant security (Layer 05A)
+
+```text
+credentials → rate limiter → Argon2 verify → session + access/refresh tokens
+                              ↓
+                     optional TOTP challenge (single-use)
+                              ↓
+request → get_principal → session, user, organization, membership, MFA policy
+                              ↓
+                    central route → permission map
+                              ↓
+                    service → tenant-scoped repository
+```
+
+- Credentials are checked against database-backed buckets by IP and account.
+  Failed logins increment a capped lockout. Buckets survive restarts and are
+  shared by Passenger workers.
+- MFA is TOTP with encrypted secrets, hashed one-time recovery codes and a
+  short-lived challenge token consumed through `revoked_access_tokens`.
+- WebAuthn passkeys use server-side one-time challenges (`webauthn_challenges`)
+  and store only public keys and signature counters. Passkeys can satisfy the
+  MFA policy and support passwordless sign-in.
+- Organization `mfa_required` is enforced in `get_principal`, not only in the
+  UI. Non-enrolled principals can reach only profile, current organization and
+  MFA endpoints.
+- Sensitive actions require a session-bound step-up token with a short TTL.
+  Platform tenant lifecycle actions and tenant SMTP changes use this gate.
+- Platform tenant lifecycle actions require `users.is_superuser` and write both
+  an audit event and an organization lifecycle event.
+- Email delivery is transactional: the outbox row is written with the business
+  change, then the `email-outbox` cron task delivers it with exponential
+  backoff. A provider outage cannot lose a reset, verification or invitation
+  token. A tenant can override the platform relay with an encrypted SMTP
+  password and sender/branding identity.
+- Forwarded headers are trusted only when the immediate peer is an allow-listed
+  proxy, so clients cannot forge their IP to evade rate limits.
 
 ## Constraints
 
-- No authentication endpoints yet; only primitives.
+- Authentication is implemented as a session-backed bearer-token slice.
+  Refresh tokens rotate and are stored hashed; refresh and logout require CSRF
+  double-submit. Identities are global by email; organization access is
+  expressed through memberships.
+- Role administration is guarded: only an owner or platform administrator can
+  grant `owner`/`superadmin`, and a new role cannot contain permissions the
+  actor does not hold.
 - No background worker process; cron is the execution model.
-- No caching layer or rate limiter yet.
+- Rate limiting is database-backed rather than an in-memory or Redis cache. It
+  is correct across workers but adds one small write path to credential
+  endpoints. A shared cache can replace it without changing callers.
+- Email delivery is a cron-driven outbox, not a broker-backed worker.
 - Readiness covers MySQL only; additional dependencies must be added to
   `SystemService.readiness`.

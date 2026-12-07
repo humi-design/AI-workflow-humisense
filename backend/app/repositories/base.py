@@ -55,9 +55,7 @@ class BaseRepository(Generic[ModelT]):
         )
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
-    async def list(
-        self, *, organization_id: str, limit: int = 50, offset: int = 0
-    ) -> list[ModelT]:
+    async def list(self, *, organization_id: str, limit: int = 50, offset: int = 0) -> list[ModelT]:
         stmt = (
             select(self.model)
             .where(*self._scoped_where(organization_id))
@@ -68,8 +66,8 @@ class BaseRepository(Generic[ModelT]):
         return list((await self._session.execute(stmt)).scalars().all())
 
     async def count(self, *, organization_id: str) -> int:
-        stmt = select(func.count()).select_from(self.model).where(
-            *self._scoped_where(organization_id)
+        stmt = (
+            select(func.count()).select_from(self.model).where(*self._scoped_where(organization_id))
         )
         return int((await self._session.execute(stmt)).scalar_one())
 

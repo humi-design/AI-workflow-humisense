@@ -33,9 +33,7 @@ class CrudService(Generic[ModelT]):
             raise NotFoundError("The requested resource was not found.")
         return instance
 
-    async def list(
-        self, *, organization_id: str, limit: int = 50, offset: int = 0
-    ) -> list[ModelT]:
+    async def list(self, *, organization_id: str, limit: int = 50, offset: int = 0) -> list[ModelT]:
         return await self.repo.list(organization_id=organization_id, limit=limit, offset=offset)
 
     async def update(self, instance: ModelT, values: dict[str, Any]) -> ModelT:

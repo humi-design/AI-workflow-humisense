@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+from typing import Any
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import NotFoundError
@@ -65,13 +68,9 @@ class IndustrialService:
     async def list_lines(
         self, *, organization_id: str, limit: int = 100, offset: int = 0
     ) -> list[ProductionLine]:
-        return await self.lines.list(
-            organization_id=organization_id, limit=limit, offset=offset
-        )
+        return await self.lines.list(organization_id=organization_id, limit=limit, offset=offset)
 
-    async def create_machine(
-        self, *, organization_id: str, payload: MachineCreate
-    ) -> Machine:
+    async def create_machine(self, *, organization_id: str, payload: MachineCreate) -> Machine:
         await require_production_line(
             self.session,
             organization_id=organization_id,
@@ -84,9 +83,7 @@ class IndustrialService:
     async def list_machines(
         self, *, organization_id: str, limit: int = 100, offset: int = 0
     ) -> list[Machine]:
-        return await self.machines.list(
-            organization_id=organization_id, limit=limit, offset=offset
-        )
+        return await self.machines.list(organization_id=organization_id, limit=limit, offset=offset)
 
     async def create_tag(
         self, *, organization_id: str, payload: IndustrialTagCreate
@@ -108,28 +105,20 @@ class IndustrialService:
     async def list_tags(
         self, *, organization_id: str, limit: int = 200, offset: int = 0
     ) -> list[IndustrialTag]:
-        return await self.tags.list(
-            organization_id=organization_id, limit=limit, offset=offset
-        )
+        return await self.tags.list(organization_id=organization_id, limit=limit, offset=offset)
 
     async def create_reading(
         self, *, organization_id: str, payload: SensorReadingCreate
     ) -> SensorReading:
-        await require_tag(
-            self.session, organization_id=organization_id, tag_id=payload.tag_id
-        )
+        await require_tag(self.session, organization_id=organization_id, tag_id=payload.tag_id)
         values = payload.model_dump()
         values["ingested_at"] = utcnow()
-        return await self.readings.add(
-            SensorReading(organization_id=organization_id, **values)
-        )
+        return await self.readings.add(SensorReading(organization_id=organization_id, **values))
 
     async def list_readings(
         self, *, organization_id: str, tag_id: str, limit: int = 500, offset: int = 0
     ) -> list[SensorReading]:
-        await require_tag(
-            self.session, organization_id=organization_id, tag_id=tag_id
-        )
+        await require_tag(self.session, organization_id=organization_id, tag_id=tag_id)
         return await self.readings.list_for_tag(
             organization_id=organization_id,
             tag_id=tag_id,
@@ -137,12 +126,36 @@ class IndustrialService:
             offset=offset,
         )
 
-    async def create_anomaly(
-        self, *, organization_id: str, payload: AnomalyCreate
-    ) -> Anomaly:
-        await require_tag(
-            self.session, organization_id=organization_id, tag_id=payload.tag_id
+    async def aggregate_readings(
+        self,
+        *,
+        organization_id: str,
+        tag_id: str,
+        start: datetime,
+        end: datetime,
+        bucket_seconds: int,
+    ) -> list[dict[str, Any]]:
+        await require_tag(self.session, organization_id=organization_id, tag_id=tag_id)
+        rows = await self.readings.aggregate_for_tag(
+            organization_id=organization_id,
+            tag_id=tag_id,
+            start=start,
+            end=end,
+            bucket_seconds=bucket_seconds,
         )
+        return [
+            {
+                "bucket_start": datetime.fromtimestamp(int(bucket), tz=UTC).replace(tzinfo=None),
+                "count": int(count),
+                "avg_value": float(avg) if avg is not None else None,
+                "min_value": float(low) if low is not None else None,
+                "max_value": float(high) if high is not None else None,
+            }
+            for bucket, count, avg, low, high in rows
+        ]
+
+    async def create_anomaly(self, *, organization_id: str, payload: AnomalyCreate) -> Anomaly:
+        await require_tag(self.session, organization_id=organization_id, tag_id=payload.tag_id)
         await require_machine(
             self.session,
             organization_id=organization_id,
@@ -156,9 +169,7 @@ class IndustrialService:
         values = payload.model_dump()
         if values.get("detected_at") is None:
             values["detected_at"] = utcnow()
-        return await self.anomalies.add(
-            Anomaly(organization_id=organization_id, **values)
-        )
+        return await self.anomalies.add(Anomaly(organization_id=organization_id, **values))
 
     async def list_anomalies(
         self,
@@ -185,14 +196,10 @@ class IndustrialService:
         payload: AnomalyUpdate,
         actor_user_id: str,
     ) -> Anomaly:
-        anomaly = await self.anomalies.get(
-            organization_id=organization_id, entity_id=anomaly_id
-        )
+        anomaly = await self.anomalies.get(organization_id=organization_id, entity_id=anomaly_id)
         if anomaly is None:
             raise NotFoundError("The anomaly was not found.")
-        await require_user(
-            self.session, organization_id=organization_id, user_id=actor_user_id
-        )
+        await require_user(self.session, organization_id=organization_id, user_id=actor_user_id)
         values = payload.model_dump(exclude_unset=True)
         if values.get("status") in {AnomalyStatus.RESOLVED, AnomalyStatus.DISMISSED}:
             anomaly.resolved_at = utcnow()
@@ -259,9 +266,7 @@ class IndustrialService:
         )
         if recommendation is None:
             raise NotFoundError("The recommendation was not found.")
-        await require_user(
-            self.session, organization_id=organization_id, user_id=actor_user_id
-        )
+        await require_user(self.session, organization_id=organization_id, user_id=actor_user_id)
         values = payload.model_dump(exclude_unset=True)
         if values.get("status") == RecommendationStatus.ACCEPTED:
             recommendation.accepted_at = utcnow()

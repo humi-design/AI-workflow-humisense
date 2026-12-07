@@ -38,13 +38,16 @@ async def test_provider_without_key_is_not_healthy() -> None:
         )
 
 
-async def test_configured_provider_fails_closed_until_implemented() -> None:
+async def test_configured_provider_reports_health_without_exposing_the_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     provider = build_provider(build_settings(openai_api_key="sk-test-not-real"))
+
+    async def fake_request(*args: object, **kwargs: object) -> dict[str, object]:
+        return {}
+
+    monkeypatch.setattr(provider, "_request", fake_request)
     assert await provider.health() is True
-    with pytest.raises(ConfigurationError):
-        await provider.complete(
-            LLMRequest(messages=[ChatMessage(role=ChatRole.USER, content="hello")])
-        )
 
 
 def test_provider_status_never_returns_keys() -> None:

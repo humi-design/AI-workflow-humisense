@@ -4,12 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, status
 
-from app.api.deps import (
-    AdminPrincipalDep,
-    DbSessionDep,
-    PrincipalDep,
-    SuperAdminPrincipalDep,
-)
+from app.api.deps import DbSessionDep, PrincipalDep
 from app.schemas.identity import (
     PermissionCreate,
     PermissionRead,
@@ -23,12 +18,8 @@ from app.services.identity import IdentityService
 router = APIRouter(tags=["identity"])
 
 
-@router.get(
-    "/permissions", response_model=list[PermissionRead], summary="List permissions"
-)
-async def list_permissions(
-    principal: PrincipalDep, session: DbSessionDep
-) -> list[PermissionRead]:
+@router.get("/permissions", response_model=list[PermissionRead], summary="List permissions")
+async def list_permissions(principal: PrincipalDep, session: DbSessionDep) -> list[PermissionRead]:
     permissions = await IdentityService(session).list_permissions()
     return [PermissionRead.model_validate(item) for item in permissions]
 
@@ -41,18 +32,18 @@ async def list_permissions(
 )
 async def create_permission(
     payload: PermissionCreate,
-    principal: SuperAdminPrincipalDep,
+    principal: PrincipalDep,
     session: DbSessionDep,
 ) -> PermissionRead:
-    permission = await IdentityService(session).create_permission(payload)
+    permission = await IdentityService(session).create_permission(
+        payload, actor_user_id=principal.user_id
+    )
     return PermissionRead.model_validate(permission)
 
 
 @router.get("/roles", response_model=list[RoleRead], summary="List roles")
 async def list_roles(principal: PrincipalDep, session: DbSessionDep) -> list[RoleRead]:
-    roles = await IdentityService(session).list_roles(
-        organization_id=principal.organization_id
-    )
+    roles = await IdentityService(session).list_roles(organization_id=principal.organization_id)
     return [RoleRead.model_validate(item) for item in roles]
 
 
@@ -63,10 +54,13 @@ async def list_roles(principal: PrincipalDep, session: DbSessionDep) -> list[Rol
     summary="Create a role (admin)",
 )
 async def create_role(
-    payload: RoleCreate, principal: AdminPrincipalDep, session: DbSessionDep
+    payload: RoleCreate, principal: PrincipalDep, session: DbSessionDep
 ) -> RoleRead:
     role = await IdentityService(session).create_role(
-        organization_id=principal.organization_id, payload=payload
+        organization_id=principal.organization_id,
+        payload=payload,
+        actor_user_id=principal.user_id,
+        actor_permissions=set(principal.permissions),
     )
     return RoleRead.model_validate(role)
 
@@ -80,13 +74,14 @@ async def create_role(
 async def assign_role(
     user_id: str,
     payload: RoleAssignmentCreate,
-    principal: AdminPrincipalDep,
+    principal: PrincipalDep,
     session: DbSessionDep,
 ) -> UserRoleRead:
     assignment = await IdentityService(session).assign_role(
         organization_id=principal.organization_id,
         user_id=user_id,
         role_id=payload.role_id,
+        actor_user_id=principal.user_id,
     )
     return UserRoleRead.model_validate(assignment)
 

@@ -104,6 +104,22 @@ class TaskStatusUpdate(APIModel):
     status: TaskStatus
 
 
+class TaskCommentCreate(APIModel):
+    body: str = Field(min_length=1, max_length=5000)
+    metadata_json: dict[str, Any] = Field(default_factory=dict)
+
+
+class TaskCommentRead(APIModel):
+    id: str
+    organization_id: str
+    task_id: str
+    author_user_id: str | None = None
+    body: str
+    metadata_json: dict[str, Any]
+    created_at: datetime
+    updated_at: datetime
+
+
 class TaskRead(APIModel):
     id: str
     organization_id: str
@@ -170,6 +186,7 @@ class AIExecutionRead(APIModel):
 
 class ApprovalCreate(APIModel):
     ai_execution_id: str | None = None
+    expires_at: datetime | None = None
     proposed_action: str = Field(min_length=1, max_length=160)
     target_type: str = Field(min_length=1, max_length=80)
     target_id: str | None = Field(default=None, max_length=255)
@@ -200,6 +217,7 @@ class ApprovalRead(APIModel):
     change_summary: str | None = None
     payload: dict[str, Any]
     status: ApprovalStatus
+    expires_at: datetime | None = None
     decided_at: datetime | None = None
     decision_note: str | None = None
     executed_at: datetime | None = None

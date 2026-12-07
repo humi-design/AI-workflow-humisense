@@ -8,7 +8,11 @@ from __future__ import annotations
 
 import json
 import logging
+import queue
+import re
 import sys
+import threading
+import urllib.request
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
@@ -66,6 +70,92 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(payload, default=str, ensure_ascii=True)
 
 
+_REDACT = re.compile(r"(password|secret|token|api[_-]?key|authorization|cookie)", re.IGNORECASE)
+
+
+def _redact(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            key: ("[redacted]" if _REDACT.search(str(key)) else _redact(item))
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact(item) for item in value[:50]]
+    if isinstance(value, str) and len(value) > 2000:
+        return value[:2000]
+    return value
+
+
+class HttpLogSinkHandler(logging.Handler):
+    """Batch JSON logs to an HTTPS aggregation endpoint.
+
+    The sink never blocks application threads and drops records when its queue
+    is full. Authentication is optional and sent as a bearer token.
+    """
+
+    def __init__(
+        self,
+        *,
+        url: str,
+        token: str | None,
+        timeout_seconds: float,
+        formatter: logging.Formatter,
+        capacity: int = 2000,
+    ) -> None:
+        super().__init__()
+        if not url.startswith("https://"):
+            raise ValueError("The log sink must use HTTPS.")
+        self.url = url
+        self._token = token
+        self._timeout = timeout_seconds
+        self._queue: queue.Queue[dict[str, Any] | None] = queue.Queue(maxsize=capacity)
+        self._thread = threading.Thread(target=self._run, name="log-sink", daemon=True)
+        self._thread.start()
+        self.setFormatter(formatter)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            payload = json.loads(self.format(record))
+            self._queue.put_nowait(_redact(payload))
+        except Exception:  # noqa: BLE001
+            self.handleError(record)
+
+    def _run(self) -> None:
+        while True:
+            batch: list[dict[str, Any]] = []
+            item = self._queue.get()
+            if item is None:
+                return
+            batch.append(item)
+            while len(batch) < 100:
+                try:
+                    item = self._queue.get_nowait()
+                except queue.Empty:
+                    break
+                if item is None:
+                    break
+                batch.append(item)
+            body = json.dumps({"records": batch}, default=str).encode()
+            headers = {"Content-Type": "application/json"}
+            if self._token:
+                headers["Authorization"] = f"Bearer {self._token}"
+            try:
+                request = urllib.request.Request(
+                    self.url, data=body, headers=headers, method="POST"
+                )
+                urllib.request.urlopen(request, timeout=self._timeout).read(1024)
+            except Exception:  # noqa: BLE001
+                # A broken sink must never take down the application.
+                pass
+
+    def close(self) -> None:
+        try:
+            self._queue.put_nowait(None)
+        except queue.Full:
+            pass
+        super().close()
+
+
 class ConsoleFormatter(logging.Formatter):
     def __init__(self, *, service: str) -> None:
         super().__init__(
@@ -93,6 +183,16 @@ def configure_logging(settings: Settings) -> None:
     for existing in list(root.handlers):
         root.removeHandler(existing)
     root.addHandler(handler)
+    if settings.log_sink_url:
+        sink_formatter = JsonFormatter()
+        sink = HttpLogSinkHandler(
+            url=settings.log_sink_url,
+            token=settings.log_sink_token.get_secret_value() if settings.log_sink_token else None,
+            timeout_seconds=settings.log_sink_timeout_seconds,
+            formatter=sink_formatter,
+        )
+        sink.addFilter(_ContextFilter(service=settings.app_name, environment=settings.environment))
+        root.addHandler(sink)
     root.setLevel(settings.log_level)
 
     for noisy in ("uvicorn", "uvicorn.error", "uvicorn.access", "sqlalchemy.engine"):

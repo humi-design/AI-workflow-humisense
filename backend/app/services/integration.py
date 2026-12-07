@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.connectors.base import ConnectorRegistry
+from app.core.config import Settings
 from app.core.errors import NotFoundError
 from app.models.integration import ConnectedAccount, Connector, SourceEvent
 from app.models.work import WorkItem
@@ -18,13 +20,21 @@ from app.schemas.integration import (
     SourceEventCreate,
     SourceEventWorkItemCreate,
 )
+from app.services.connectors import ConnectorService
 from app.services.validation import require_connected_account, require_connector
 from app.services.work import WorkItemService
 
 
 class IntegrationService:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        settings: Settings | None = None,
+        registry: ConnectorRegistry | None = None,
+    ) -> None:
         self.session = session
+        self.connector_service = ConnectorService(session, settings=settings, registry=registry)
         self.connectors = ConnectorRepository(session)
         self.accounts = ConnectedAccountRepository(session)
         self.events = SourceEventRepository(session)
@@ -33,24 +43,21 @@ class IntegrationService:
     async def create_connector(
         self, *, organization_id: str, payload: ConnectorCreate
     ) -> Connector:
-        return await self.connectors.create(
-            organization_id=organization_id, **payload.model_dump()
+        return await self.connector_service.create_connector(
+            organization_id=organization_id, payload=payload
         )
 
     async def list_connectors(
         self, *, organization_id: str, limit: int = 50, offset: int = 0
     ) -> list[Connector]:
-        return await self.connectors.list(
+        return await self.connector_service.list_connectors(
             organization_id=organization_id, limit=limit, offset=offset
         )
 
     async def get_connector(self, *, organization_id: str, connector_id: str) -> Connector:
-        connector = await self.connectors.get(
-            organization_id=organization_id, entity_id=connector_id
+        return await self.connector_service.get_connector(
+            organization_id=organization_id, connector_id=connector_id
         )
-        if connector is None:
-            raise NotFoundError("The connector was not found.")
-        return connector
 
     async def create_account(
         self, *, organization_id: str, payload: ConnectedAccountCreate
@@ -60,17 +67,13 @@ class IntegrationService:
             organization_id=organization_id,
             connector_id=payload.connector_id,
         )
-        return await self.accounts.create(
-            organization_id=organization_id, **payload.model_dump()
-        )
+        return await self.accounts.create(organization_id=organization_id, **payload.model_dump())
 
     async def list_accounts(
         self, *, organization_id: str, connector_id: str | None = None
     ) -> list[ConnectedAccount]:
         if connector_id is not None:
-            await self.get_connector(
-                organization_id=organization_id, connector_id=connector_id
-            )
+            await self.get_connector(organization_id=organization_id, connector_id=connector_id)
             return await self.accounts.list_for_connector(
                 organization_id=organization_id, connector_id=connector_id
             )
@@ -97,9 +100,7 @@ class IntegrationService:
             organization_id=organization_id,
             account_id=payload.connected_account_id,
         )
-        return await self.events.create(
-            organization_id=organization_id, **payload.model_dump()
-        )
+        return await self.events.create(organization_id=organization_id, **payload.model_dump())
 
     async def list_events(
         self,

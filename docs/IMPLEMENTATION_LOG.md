@@ -1,0 +1,395 @@
+# Implementation Log — Layers 00–02 Audit
+
+Audit date: 2026-12-05 (environment clock)
+Repository: `AI-workflow-humisense`
+Branch: `feat/layer-02-core-data-architecture`
+Scope: repository audit only. No new product functionality was implemented during this audit.
+
+## 1. Work completed
+
+- Inventoried the backend, frontend, migrations, tests and documentation.
+- Inspected every SQLAlchemy model and the three Alembic revisions.
+- Enumerated the actual API surface from the live OpenAPI document rather than relying on route files alone.
+- Inspected authentication primitives, tenant context, API dependencies and role checks.
+- Inspected frontend routing, session storage, organization switching, profile menu and page-level API usage.
+- Mapped each requested Layer 02 entity to its model, table, repository, service, API route, frontend surface and tests.
+- Ran backend lint and tests against real MySQL 8.
+- Ran frontend typecheck, tests and production build.
+- Verified Alembic state, drift, downgrade and upgrade.
+- Started the backend and verified liveness, readiness and metadata endpoints.
+- Started Vite and verified the `/api/v1` development proxy.
+- Created `docs/DEVELOPMENT_TRACKER.md` with per-feature status, priority, gaps, implementation steps, tests and completion criteria.
+- Created this implementation log.
+
+## 2. Files changed by the audit
+
+| File | Change |
+|---|---|
+| `docs/DEVELOPMENT_TRACKER.md` | Created. Full Layer 00–02 audit matrix and remediation tracker. |
+| `docs/IMPLEMENTATION_LOG.md` | Created. This audit record. |
+
+No application, test, migration, configuration or frontend source file was modified. No code was deleted or overwritten.
+
+## 3. Commands executed
+
+### Repository inventory
+
+```bash
+git status --short
+git branch --show-current
+find . -maxdepth 2 -type f ...
+find backend/app -maxdepth 2 -type d
+find backend/app/api -type f
+find backend/tests -maxdepth 2 -type f
+find frontend/src -maxdepth 3 -type f
+wc -l backend/app/models/*.py backend/app/schemas/*.py backend/app/services/*.py backend/app/repositories/*.py backend/app/security/*.py
+```
+
+### Backend verification
+
+```bash
+cd backend
+source .venv/bin/activate
+python -V
+ruff check . --output-format concise
+pytest -q
+pytest --collect-only -q
+alembic current
+alembic check
+alembic downgrade -1
+alembic upgrade head
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+curl -sS -o /tmp/audit-live.json -w '%{http_code}' http://127.0.0.1:8000/api/v1/health/live
+curl -sS -o /tmp/audit-ready.json -w '%{http_code}' http://127.0.0.1:8000/api/v1/health/ready
+curl -sS -o /tmp/audit-meta.json -w '%{http_code}' http://127.0.0.1:8000/api/v1/meta
+curl -sS http://127.0.0.1:8000/api/v1/openapi.json -o /tmp/audit-openapi.json
+```
+
+### Frontend verification
+
+```bash
+cd frontend
+npm run typecheck
+npm test -- --run
+npm run build
+npm run dev -- --host 127.0.0.1
+curl -sS -o /tmp/audit-proxy.json -w '%{http_code}' http://127.0.0.1:5173/api/v1/health
+curl -sS -o /tmp/audit-index.html -w '%{http_code}' http://127.0.0.1:5173/
+```
+
+### Database inspection
+
+```bash
+python - <<'PY'
+# Connected with the application DATABASE_URL and ran SHOW TABLES plus COUNT(*)
+PY
+```
+
+## 4. Actual test results
+
+### Backend
+
+```text
+ruff check . --output-format concise
+All checks passed!
+
+pytest -q
+91 passed, 1 warning in 4.46s
+```
+
+The single warning is:
+
+```text
+StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated;
+install `httpx2` instead.
+```
+
+It is a dependency deprecation warning, not a product failure.
+
+Backend tests by file:
+
+| File | Tests |
+|---|---:|
+| `test_api_work.py` | 9 |
+| `test_config.py` | 17 |
+| `test_connectors.py` | 8 |
+| `test_core_data.py` | 11 |
+| `test_database.py` | 8 |
+| `test_errors.py` | 4 |
+| `test_health.py` | 11 |
+| `test_llm.py` | 7 |
+| `test_security.py` | 11 |
+| `test_tasks.py` | 5 |
+| **Total** | **91** |
+
+### Frontend
+
+```text
+npm run typecheck
+passed
+
+npm test -- --run
+5 test files passed
+25 tests passed
+
+npm run build
+✓ 2329 modules transformed
+✓ built in 2.38s
+```
+
+### Runtime checks
+
+| Check | Result |
+|---|---|
+| Backend startup | `application_starting` then `database_connected` |
+| `GET /api/v1/health/live` | `200` |
+| `GET /api/v1/health/ready` | `200`; MySQL `ok`; latency `1.31 ms` |
+| `GET /api/v1/meta` | `200` |
+| Vite `/api/v1/health` proxy | `200` |
+| Vite index page | `200` |
+| Alembic current | `e0c97c9772f2 (head)` |
+| Alembic check | No new upgrade operations detected |
+| Alembic downgrade/upgrade | Passed |
+| Database tables | 31 (30 business tables plus `alembic_version`) |
+
+## 5. Failures and anomalies
+
+### Product and test failures
+
+None. All executed backend and frontend tests passed.
+
+### Environment anomalies
+
+- `docker compose ps` returned `permission denied` for `/var/run/docker.sock`. This did not block verification because MySQL was already running and reachable through the application and test suite.
+- The environment clock reports 2026-12-05 while the task prompt reported 2026-12-03. The audit date uses the environment clock.
+
+### Audit findings that are not command failures
+
+- No authentication API exists. The live OpenAPI document contains no `/auth/*`, `/organizations`, or `/users` management routes.
+- The API is protected only by bearer tokens that must be minted outside the application, for example by tests or internal tooling.
+- The frontend has no login, registration, logout, protected-route guard or session bootstrap.
+- The frontend organization switcher changes demo React state only.
+- All Layer 02 entities have models and tables, but most do not have a frontend workflow.
+- Several entities have no dedicated tests: connected accounts, documents and knowledge records.
+- Audit logging is implemented only for connector lifecycle and ingestion.
+- Any authenticated user can decide approvals and manage connectors because permissions are stored but not enforced.
+
+## 6. Decisions made during the audit
+
+1. **Did not implement missing features.** The request was an audit; code changes were limited to the two requested documentation files.
+2. **Used live evidence, not prompt claims.** Statuses were based on source inspection, OpenAPI enumeration, database tables and executed commands.
+3. **Treated all 24 Layer 02 entities as schema-complete.** Each requested entity has a model and an Alembic-created table. The audit then assessed API, service, frontend and test completeness separately.
+4. **Marked backend-only entities as PARTIAL or UNVERIFIED at product level.** A model plus API does not count as a complete product feature when the user-facing workflow is absent.
+5. **Marked authentication as MISSING, not PARTIAL.** Password hashing and token helpers exist, but there is no registration, login, refresh, revocation, logout or membership flow.
+6. **Marked tenant isolation as PARTIAL.** Repository scoping and cross-tenant tests are strong, but `get_principal` trusts JWT claims without checking user active status or organization membership.
+7. **Did not seed demo users or credentials.** This preserves the repository's no-fake-auth rule. The frontend demo data remains clearly labelled as demo.
+8. **Kept Layer 00 COMPLETE.** The foundation builds, starts, connects to MySQL, migrates, serves health endpoints and has passing tests.
+9. **Kept Layer 01 as the top priority.** It contains the largest security gap and blocks safe production use of Layer 02.
+10. **Kept Layer 02 as partial product work.** The schema is broad and the backend is substantial, but CRUD, authorization, audit and UI coverage are uneven.
+
+## 7. Current conclusion
+
+| Layer | Assessment |
+|---|---|
+| Layer 00 | Complete and verified. |
+| Layer 01 | Not complete. Authentication and session lifecycle are missing; RBAC and tenant identity checks are partial. This is the highest-risk gap. |
+| Layer 02 | Schema complete for all requested entities; backend implementation is broad but uneven; product UI and several CRUD/test paths remain incomplete. |
+
+The next engineering priority should be Layer 01, specifically registration, login, refresh rotation, revocation, logout, membership, permission enforcement and frontend route protection. Layer 02 UI and CRUD work should follow, with approvals and connector administration authorized before exposure.
+
+
+---
+
+## Post-audit implementation (2026-12-05)
+
+Layer 01 was implemented after the audit. The audit findings above remain the
+historical record; this section records what changed.
+
+### Backend
+
+- Added `organization_memberships`, `organization_invitations`, `auth_sessions`,
+  `revoked_access_tokens`, `password_reset_tokens` and
+  `email_verification_tokens`; added `users.last_login_at`.
+- Added migration `fe0bb3de552f_authentication_and_membership.py` with a working
+  upgrade and downgrade, default permission/role seeding and membership
+  backfill for existing users.
+- Added `AuthService`: registration, login, refresh rotation with reuse
+  detection, logout, logout-all, session listing, organization switching,
+  invitations, password reset, email verification, membership updates and role
+  assignment/removal.
+- Added `AuthSessionRepository`, token repositories, membership repository and
+  identity repository extensions.
+- Extended `get_principal` to require `sid`, validate the server-side session,
+  check the access-token revocation list, load the active membership and resolve
+  permissions from the database.
+- Added `app/security/authorization.py`, a central route-to-permission map wired
+  into the v1 router. Organization routes keep fine-grained dependencies.
+- Added CSRF double-submit verification for refresh and logout.
+- Added audit records for login failures, refresh reuse, logout, password reset,
+  email verification, memberships, roles and approval decisions.
+- Added 10 end-to-end auth tests and updated existing tests to use real sessions,
+  memberships and permissions.
+
+### Frontend
+
+- Added `AuthProvider` with refresh-cookie bootstrap, proactive access-token
+  refresh, login, registration, logout and organization switching.
+- Added `/login` and `/register` pages and `RequireAuth`/`PublicOnly` guards.
+- Access tokens are kept in memory only; refresh tokens stay in HttpOnly cookies.
+- Replaced demo user/organization identity in the shell, topbar, profile menu,
+  home page and settings with the authenticated session.
+- Added a sign-in integration test.
+
+### Verification
+
+```text
+Backend: 101 passed, 1 Starlette httpx deprecation warning
+Frontend: 26 passed in 6 files
+Frontend typecheck/build: passed
+Ruff: passed
+Alembic head: fe0bb3de552f; check clean; downgrade/upgrade round trip passed
+Runtime: uvicorn started; live/ready/meta returned 200
+Auth smoke: register 201, me 200, refresh 200, old access after rotation 401,
+            logout 200, access after logout 401
+```
+
+## Follow-up identity hardening
+
+After the first auth slice, login failures were made generic, existing users
+gained password-verified acceptance of invitations to a second organization,
+and email became globally unique (`9c1a4b7d2e10`) so one person has one identity
+across tenants. The frontend now sends cookies with cross-subdomain API calls,
+and session bootstrap is StrictMode-safe.
+
+Final verification: 107 backend tests, 26 frontend tests, Alembic head
+`9c1a4b7d2e10`, `alembic check` clean.
+
+## Layer 05A — authentication, authorization and multi-tenant security
+
+This layer extended the existing auth slice rather than rebuilding it.
+
+### Backend
+
+- Added migration `2645bbcf9557_layer_05a_security_and_email.py` with a working
+  downgrade and upgrade.
+- Added TOTP MFA (`user_mfa`, `mfa_recovery_codes`), one-time challenge tokens,
+  encrypted secrets and Argon2id-hashed recovery codes.
+- Added organization `mfa_required` enforcement in `get_principal` with a narrow
+  enrollment allow-list.
+- Added database-backed rate limits, account lockout with capped backoff,
+  security events, admin notifications and optional alert email.
+- Added the transactional `email_outbox` and `email_delivery_logs`, SMTP and
+  console providers, templates and the `email-outbox` cron task.
+- Added platform-only organization lifecycle routes gated by `users.is_superuser`,
+  with audit, lifecycle history, security events and tenant session revocation.
+- Added member unlock, MFA reset, permissions, role assignment and invitation
+  resend/revoke routes.
+- Added Layer 05A tests for registration email outbox, MFA enrollment/challenge
+  replay, organization MFA policy and real outbox delivery.
+
+### Frontend
+
+- Added members and security settings panels, MFA enrollment, forgot/reset
+  password, verify email and accept invitation pages.
+- `AuthSession` carries `mfaEnabled` and `mfaEnrollmentRequired`; `RequireAuth`
+  redirects non-enrolled users to `/mfa-enrollment`.
+- Added sign-in MFA challenge coverage.
+
+### Verification
+
+```text
+Backend: 112 passed, 1 Starlette httpx deprecation warning
+Frontend: 27 passed in 6 files
+Frontend typecheck/build: passed (548 kB JS chunk warning)
+Ruff: passed
+Alembic head: 2645bbcf9557; check clean; downgrade/upgrade round trip passed
+Runtime: uvicorn started; live/ready/meta returned 200
+Vite proxy: /api/v1/health returned 200
+Outbox smoke: register 201 -> email-outbox sent -> context cleared
+Authorization smoke: sessions 200, me 200, platform 403 for a tenant owner
+```
+
+Known limitations are tracked in `docs/LAYER_05A_SECURITY_REPORT.md`.
+
+## Layer 05B — Tenant security hardening (2026-12-05)
+
+### Backend
+
+- Added migration `a1b2c3d4e5f6_layer_05b_tenant_security.py` with a tested
+  downgrade/upgrade round trip.
+- Added tenant SMTP, sender identity and branding columns to `organizations`.
+- Added `webauthn_credentials` and `webauthn_challenges`, the passkey service,
+  repository methods and `/auth/passkeys/*` endpoints.
+- Added `STEP_UP_TTL_MINUTES`, `create_step_up_token`, `require_step_up` and
+  `POST /auth/step-up`; guarded platform lifecycle and tenant SMTP changes.
+- Added outbox stats/list/retry endpoints and per-organization SMTP dispatch
+  through `SensitiveDataCipher`.
+- Added `rate-limits clear --scope` to the task CLI for local E2E resets.
+
+### Frontend
+
+- Added passkey sign-in, passkey management, active-session revocation and
+  tenant email/branding settings.
+- Added the platform organization lifecycle panel.
+- Added route-level code splitting and Playwright browser tests.
+
+### Verification
+
+```text
+Backend: 115 passed
+Frontend: 27 passed in 6 files
+Browser E2E: 2 passed (Playwright + Chromium)
+Frontend typecheck/build: passed
+Ruff: passed
+Alembic head: a1b2c3d4e5f6; check clean; downgrade/upgrade round trip passed
+Runtime: uvicorn started; live/ready/meta returned 200
+npm audit: 0 vulnerabilities (vitest 5.1.2)
+```
+
+## Milestone 05A–05E audit and completion (2026-12-07)
+
+### Audit
+
+- Started Docker, ran `mysql:8.4`, applied migrations to the development
+  database and ran the full baseline suite against MySQL.
+- Created `docs/MASTER_MILESTONE_AUDIT.md` with a capability-level matrix.
+- Confirmed 05A/05B authentication and tenancy are substantially complete;
+  remaining gaps are domain breadth, connector depth, management UI and
+  deployment verification.
+
+### Security and workflow changes
+
+- Rejected self-approval in `ApprovalService.decide` and added an API assertion.
+- Added invalid-issuer, wrong-algorithm, password-reset reuse, invitation reuse
+  and MFA recovery-code reuse tests.
+- Removed the Inbox local-only work-item fallback; create and approval decisions
+  now call the API, invalidate queries and surface errors.
+- Added cross-tab logout via `BroadcastChannel` without broadcasting tokens.
+- Implemented the Canary Views Read API adapter (`getUserToken`, `browseNodes`,
+  `browseTags`, `getTagData`) with fixture tests. Live historian verification is
+  BLOCKED.
+- Extended CI with frontend typecheck, fresh-database migration round trip,
+  `pip-audit`, `npm audit` and TruffleHog.
+
+### Documentation
+
+- Added `MASTER_MILESTONE_AUDIT.md`, `DATABASE_SCHEMA.md`, `API_REFERENCE.md`,
+  `CONNECTORS.md`, `TESTING.md`, `DEPLOYMENT_CPANEL.md`,
+  `BACKUP_AND_RECOVERY.md` and `KNOWN_LIMITATIONS.md`.
+- Updated `README.md`, `AGENTS.md`, `DEVELOPMENT_TRACKER.md` and `SECURITY.md`.
+
+### Verification
+
+```text
+Backend: 120 passed, 1 Starlette httpx deprecation warning
+Frontend: 27 passed in 6 files
+Frontend typecheck/build: passed
+Browser E2E: 2 passed
+Ruff: passed
+Alembic head: a1b2c3d4e5f6; development DB migrated; test DB head verified
+npm audit: 0 vulnerabilities
+Canary fixture tests: 2 passed
+```
+
+Known blockers: real Canary historian verification, real cPanel deployment and
+restore drill, connector management UI, documents/knowledge UI.

@@ -19,6 +19,8 @@ from app.schemas.work import (
     ApprovalDecision,
     ApprovalRead,
     ApprovalResult,
+    TaskCommentCreate,
+    TaskCommentRead,
     TaskCreate,
     TaskRead,
     TaskStatusUpdate,
@@ -185,17 +187,48 @@ async def transition_task(
     return TaskRead.model_validate(task)
 
 
+@router.get(
+    "/tasks/{task_id}/comments",
+    response_model=list[TaskCommentRead],
+    summary="List task comments",
+)
+async def list_task_comments(
+    task_id: str, principal: PrincipalDep, session: DbSessionDep
+) -> list[TaskCommentRead]:
+    comments = await TaskService(session).list_comments(
+        organization_id=principal.organization_id, task_id=task_id
+    )
+    return [TaskCommentRead.model_validate(item) for item in comments]
+
+
+@router.post(
+    "/tasks/{task_id}/comments",
+    response_model=TaskCommentRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Add a task comment",
+)
+async def create_task_comment(
+    task_id: str,
+    payload: TaskCommentCreate,
+    principal: PrincipalDep,
+    session: DbSessionDep,
+) -> TaskCommentRead:
+    comment = await TaskService(session).add_comment(
+        organization_id=principal.organization_id,
+        task_id=task_id,
+        payload=payload,
+        author_user_id=principal.user_id,
+    )
+    return TaskCommentRead.model_validate(comment)
+
+
 @router.delete(
     "/tasks/{task_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Soft delete a task",
 )
-async def delete_task(
-    task_id: str, principal: PrincipalDep, session: DbSessionDep
-) -> Response:
-    await TaskService(session).delete(
-        organization_id=principal.organization_id, task_id=task_id
-    )
+async def delete_task(task_id: str, principal: PrincipalDep, session: DbSessionDep) -> Response:
+    await TaskService(session).delete(organization_id=principal.organization_id, task_id=task_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -290,9 +323,7 @@ async def list_approvals(
     return [ApprovalRead.model_validate(item) for item in approvals]
 
 
-@router.get(
-    "/approvals/{approval_id}", response_model=ApprovalRead, summary="Get an approval"
-)
+@router.get("/approvals/{approval_id}", response_model=ApprovalRead, summary="Get an approval")
 async def get_approval(
     approval_id: str, principal: PrincipalDep, session: DbSessionDep
 ) -> ApprovalRead:

@@ -56,7 +56,7 @@ export function createApiClient(baseUrl: string) {
     try {
       const response = await fetch(`${base}${path.startsWith("/") ? path : `/${path}`}`, {
         ...rest,
-        credentials: "same-origin",
+        credentials: "include",
         headers: { Accept: "application/json", ...headers },
         signal: controller.signal,
       });

@@ -23,6 +23,12 @@ class Principal:
     user_id: str
     organization_id: str
     roles: tuple[str, ...] = field(default_factory=tuple)
+    permissions: tuple[str, ...] = field(default_factory=tuple)
+    session_id: str | None = None
+    membership_id: str | None = None
+    token_jti: str | None = None
+    token_exp: int | None = None
+    is_platform_admin: bool = False
 
     def __post_init__(self) -> None:
         if not self.user_id:
@@ -32,6 +38,9 @@ class Principal:
 
     def has_role(self, role: str) -> bool:
         return role in self.roles
+
+    def has_permission(self, permission: str) -> bool:
+        return permission in self.permissions
 
 
 def ensure_organization_access(principal: Principal, resource_organization_id: str) -> None:

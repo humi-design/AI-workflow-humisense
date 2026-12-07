@@ -70,6 +70,10 @@ class ConnectorType(StrEnum):
     EMAIL = "email"
     TEAMS = "teams"
     SLACK = "slack"
+    WHATSAPP_BUSINESS = "whatsapp_business"
+    CANARY = "canary"
+    CRM = "crm"
+    CUSTOM = "custom"
     WEBHOOK = "webhook"
     CSV = "csv"
     OTHER = "other"
@@ -79,6 +83,46 @@ class ConnectorStatus(StrEnum):
     ACTIVE = "active"
     INACTIVE = "inactive"
     ERROR = "error"
+
+
+class ConnectorRunType(StrEnum):
+    CSV_UPLOAD = "csv_upload"
+    WEBHOOK = "webhook"
+    POLL = "poll"
+    SYNC = "sync"
+    RETRY = "retry"
+    TEST = "test"
+
+
+class ConnectorRunStatus(StrEnum):
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    PARTIAL = "partial"
+    FAILED = "failed"
+
+
+class ConnectorDeliveryStatus(StrEnum):
+    RECEIVED = "received"
+    INGESTED = "ingested"
+    DUPLICATE = "duplicate"
+    QUARANTINED = "quarantined"
+    FAILED = "failed"
+
+
+class ConnectorQuarantineStatus(StrEnum):
+    OPEN = "open"
+    RETRYING = "retrying"
+    RESOLVED = "resolved"
+    DISCARDED = "discarded"
+
+
+class ConnectorHealthStatus(StrEnum):
+    HEALTHY = "healthy"
+    DEGRADED = "degraded"
+    ERROR = "error"
+    INACTIVE = "inactive"
+    NOT_CONFIGURED = "not_configured"
+    UNKNOWN = "unknown"
 
 
 class ConversationChannel(StrEnum):
@@ -171,4 +215,43 @@ class NotificationStatus(StrEnum):
 class KnowledgeStatus(StrEnum):
     DRAFT = "draft"
     ACTIVE = "active"
+    ARCHIVED = "archived"
+
+
+class MembershipStatus(StrEnum):
+    INVITED = "invited"
+    ACTIVE = "active"
+    SUSPENDED = "suspended"
+    REVOKED = "revoked"
+
+
+class InvitationStatus(StrEnum):
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    REVOKED = "revoked"
+    EXPIRED = "expired"
+
+
+class AuthSessionStatus(StrEnum):
+    ACTIVE = "active"
+    REVOKED = "revoked"
+    REPLACED = "replaced"
+    EXPIRED = "expired"
+
+
+class EmailOutboxStatus(StrEnum):
+    PENDING = "pending"
+    PROCESSING = "processing"
+    SENT = "sent"
+    FAILED = "failed"
+
+
+class EmailDeliveryStatus(StrEnum):
+    SENT = "sent"
+    FAILED = "failed"
+
+
+class OrganizationStatus(StrEnum):
+    ACTIVE = "active"
+    SUSPENDED = "suspended"
     ARCHIVED = "archived"

@@ -8,6 +8,7 @@ from app.api.deps import SystemServiceDep
 from app.schemas.health import (
     HealthSummaryResponse,
     LivenessResponse,
+    OperationalHealthResponse,
     ReadinessResponse,
 )
 
@@ -33,6 +34,24 @@ async def liveness(service: SystemServiceDep) -> LivenessResponse:
 )
 async def readiness(response: Response, service: SystemServiceDep) -> ReadinessResponse:
     result = await service.readiness()
+    if result.status != "ok":
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    return result
+
+
+@router.get(
+    "/operations",
+    response_model=OperationalHealthResponse,
+    summary="Operational health",
+    description=(
+        "Checks scheduled jobs, connectors, LLM providers and ML models. Returns 503 when degraded."
+    ),
+    responses={503: {"description": "One or more operational dependencies are unavailable"}},
+)
+async def operational_health(
+    response: Response, service: SystemServiceDep
+) -> OperationalHealthResponse:
+    result = await service.operational()
     if result.status != "ok":
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     return result

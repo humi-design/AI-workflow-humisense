@@ -12,6 +12,7 @@ from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.logging import bind_request_id, clear_request_id
+from app.core.metrics import METRICS
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +71,25 @@ class RequestContextMiddleware:
             # the request id from context, so it is cleared only after success.
             raise
         finally:
+            duration = time.perf_counter() - started
+            route = scope.get("route")
+            path = getattr(route, "path", None) or scope.get("path") or "unknown"
+            METRICS.increment(
+                "humisense_http_requests_total",
+                {
+                    "method": str(scope.get("method") or "UNKNOWN"),
+                    "route": str(path)[:120],
+                    "status": str(status_code),
+                },
+            )
+            METRICS.observe(
+                "humisense_http_request_duration_seconds",
+                duration,
+                {
+                    "method": str(scope.get("method") or "UNKNOWN"),
+                    "route": str(path)[:120],
+                },
+            )
             logger.info(
                 "http_request",
                 extra={
@@ -77,7 +97,7 @@ class RequestContextMiddleware:
                     "method": scope.get("method"),
                     "path": scope.get("path"),
                     "status_code": status_code,
-                    "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                    "duration_ms": round(duration * 1000, 2),
                     "client_ip": scope.get("client", (None, None))[0],
                 },
             )
@@ -106,9 +126,7 @@ class SecurityHeadersMiddleware:
                         "Referrer-Policy": "no-referrer",
                         "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
                         **(
-                            {
-                                "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
-                            }
+                            {"Strict-Transport-Security": "max-age=31536000; includeSubDomains"}
                             if self._hsts
                             else {}
                         ),

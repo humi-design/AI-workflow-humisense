@@ -55,6 +55,7 @@ class Settings(BaseSettings):
     environment: Environment = "local"
     debug: bool = False
     api_v1_prefix: str = "/api/v1"
+    frontend_url: str = "http://localhost:5173"
     enable_docs: bool = True
 
     # --- Security ----------------------------------------------------------
@@ -62,7 +63,31 @@ class Settings(BaseSettings):
     jwt_algorithm: Literal["HS256", "HS384", "HS512"] = "HS256"
     jwt_issuer: str = "humisense-brain"
     jwt_audience: str = "humisense-brain-api"
-    access_token_ttl_minutes: int = Field(default=30, ge=1, le=1440)
+    access_token_ttl_minutes: int = Field(default=15, ge=1, le=60)
+    refresh_token_ttl_days: int = Field(default=30, ge=1, le=90)
+    password_reset_ttl_minutes: int = Field(default=30, ge=5, le=1440)
+    email_verification_ttl_hours: int = Field(default=24, ge=1, le=168)
+    invitation_ttl_days: int = Field(default=7, ge=1, le=30)
+    require_email_verification: bool = False
+    mfa_enabled: bool = True
+    mfa_issuer: str = "Humisense Brain"
+    mfa_challenge_ttl_minutes: int = Field(default=5, ge=1, le=15)
+    mfa_recovery_code_count: int = Field(default=10, ge=5, le=20)
+    step_up_ttl_minutes: int = Field(default=10, ge=1, le=30)
+    webauthn_enabled: bool = True
+    webauthn_rp_id: str = "localhost"
+    webauthn_rp_name: str = "Humisense Brain"
+    webauthn_origin: str | None = None
+    refresh_cookie_name: str = "humisense_refresh"
+    csrf_cookie_name: str = "humisense_csrf"
+    cookie_secure: bool = False
+    cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+    cookie_domain: str | None = None
+    connector_encryption_key: SecretStr | None = None
+    connector_allow_private_networks: bool = False
+    connector_allow_insecure_http: bool = False
+    trust_forwarded_headers: bool = False
+    trusted_proxy_ips: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
     cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
     cors_allow_credentials: bool = False
@@ -80,10 +105,75 @@ class Settings(BaseSettings):
     db_require_on_startup: bool = False
     health_db_timeout_seconds: float = Field(default=3.0, gt=0, le=30)
 
+    # --- Authentication abuse protection ----------------------------------
+    auth_rate_limit_enabled: bool = True
+    login_ip_limit: int = Field(default=10, ge=1, le=100)
+    login_ip_window_minutes: int = Field(default=15, ge=1, le=1440)
+    login_account_limit: int = Field(default=5, ge=1, le=50)
+    login_account_window_minutes: int = Field(default=15, ge=1, le=1440)
+    login_lockout_minutes: int = Field(default=15, ge=1, le=1440)
+    login_lockout_max_minutes: int = Field(default=60, ge=1, le=1440)
+    registration_ip_limit: int = Field(default=5, ge=1, le=100)
+    registration_ip_window_minutes: int = Field(default=60, ge=1, le=1440)
+    password_reset_ip_limit: int = Field(default=5, ge=1, le=100)
+    password_reset_email_limit: int = Field(default=3, ge=1, le=50)
+    password_reset_window_minutes: int = Field(default=60, ge=1, le=1440)
+    email_verification_limit: int = Field(default=5, ge=1, le=100)
+    email_verification_window_minutes: int = Field(default=60, ge=1, le=1440)
+    invitation_accept_ip_limit: int = Field(default=10, ge=1, le=100)
+    invitation_accept_window_minutes: int = Field(default=60, ge=1, le=1440)
+    mfa_verify_limit: int = Field(default=5, ge=1, le=50)
+    mfa_verify_window_minutes: int = Field(default=5, ge=1, le=60)
+    refresh_ip_limit: int = Field(default=60, ge=1, le=1000)
+    refresh_window_minutes: int = Field(default=1, ge=1, le=60)
+
+    # --- Email outbox ------------------------------------------------------
+    email_transport: Literal["smtp", "console"] = "console"
+    email_from_address: str = "no-reply@humisense.local"
+    email_from_name: str = "Humisense Brain"
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_use_tls: bool = True
+    smtp_use_ssl: bool = False
+    smtp_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
+    email_outbox_batch_size: int = Field(default=50, ge=1, le=500)
+    email_outbox_max_attempts: int = Field(default=5, ge=1, le=20)
+    email_outbox_retry_base_seconds: int = Field(default=60, ge=5, le=86400)
+    email_outbox_retry_max_seconds: int = Field(default=3600, ge=60, le=604800)
+    email_dedup_window_minutes: int = Field(default=5, ge=0, le=1440)
+    security_alert_email_enabled: bool = False
+
+    # --- Documents ---------------------------------------------------------
+    document_storage_path: str = str(BACKEND_ROOT / "var" / "documents")
+    document_max_bytes: int = Field(default=25_000_000, ge=1, le=100_000_000)
+    document_allowed_mime_types: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: [
+            "application/pdf",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "text/csv",
+            "text/plain",
+            "image/png",
+            "image/jpeg",
+        ]
+    )
+
     # --- Logging -----------------------------------------------------------
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     log_format: LogFormat = "json"
     request_id_header: str = "X-Request-ID"
+    log_sink_url: str | None = None
+    log_sink_token: SecretStr | None = None
+    log_sink_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
+
+    # --- Observability and operations --------------------------------------
+    metrics_enabled: bool = True
+    metrics_token: SecretStr | None = None
+    task_heartbeat_stale_minutes: int = Field(default=90, ge=5, le=10080)
+    retention_enabled: bool = True
+    retention_dry_run: bool = True
 
     # --- LLM providers (keys only; no provider is called during boot) ------
     default_llm_provider: LLMProviderName = "openai"
@@ -95,10 +185,32 @@ class Settings(BaseSettings):
     groq_model: str = "llama-3.3-70b-versatile"
     llm_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
 
-    @field_validator("cors_origins", "allowed_hosts", mode="before")
+    @field_validator(
+        "cors_origins",
+        "allowed_hosts",
+        "trusted_proxy_ips",
+        "document_allowed_mime_types",
+        mode="before",
+    )
     @classmethod
     def _parse_list(cls, value: object) -> object:
         return _split_csv(value)
+
+    @field_validator("cookie_domain", mode="before")
+    @classmethod
+    def _empty_domain_to_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
+    @field_validator("log_sink_url")
+    @classmethod
+    def _validate_log_sink(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not value.startswith("https://"):
+            raise ValueError("LOG_SINK_URL must use HTTPS")
+        return value
 
     @field_validator("api_v1_prefix")
     @classmethod
@@ -134,11 +246,17 @@ class Settings(BaseSettings):
                 raise ValueError("Explicit CORS origins are required in production")
             local_hosts = {"*", "localhost", "127.0.0.1", "testserver"}
             if any(host in local_hosts for host in self.allowed_hosts):
-                raise ValueError(
-                    "Production allowed hosts must be explicit public hostnames"
-                )
+                raise ValueError("Production allowed hosts must be explicit public hostnames")
             if "change-me" in (make_url(self.database_url).password or ""):
                 raise ValueError("The production database password must be replaced")
+            if not self.cookie_secure:
+                raise ValueError("COOKIE_SECURE must be enabled in production")
+            if self.cookie_samesite == "none" and not self.cookie_secure:
+                raise ValueError("SameSite=None cookies require COOKIE_SECURE")
+            if self.email_transport == "smtp" and not self.smtp_host:
+                raise ValueError("SMTP_HOST is required when EMAIL_TRANSPORT=smtp")
+            if self.trust_forwarded_headers and not self.trusted_proxy_ips:
+                raise ValueError("TRUSTED_PROXY_IPS is required when TRUST_FORWARDED_HEADERS=true")
         return self
 
     @property

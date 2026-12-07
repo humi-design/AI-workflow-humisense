@@ -7,10 +7,20 @@ console, a hardened FastAPI service, MySQL 8 persistence with migrations, a
 provider-independent LLM gateway, and a deployment shape that fits a
 cPanel-style host.
 
-This release establishes the platform layer and the Layer 02 core data
-foundation: 25 tenant-scoped entities for industrial operations, work intake,
-AI activity, approvals, connected systems, telemetry and knowledge. It contains
-no fake authentication and no seeded credentials.
+This release establishes the platform layer, the Layer 02 core data
+foundation (25 tenant-scoped entities for industrial operations, work intake,
+AI activity, approvals, connected systems, telemetry and knowledge), the React
+operating shell, the Layer 04 connector platform, and production-shaped
+authentication. Registration, login, rotating refresh sessions, revocation,
+logout, organization membership, invitations and organization switching are
+implemented end to end. CSV upload, signed webhooks, Canary Labs historian
+polling, configurable REST JSON polling, email, Microsoft Teams, Slack, WhatsApp
+Business, ERP, CRM, custom manufacturing, OPC-UA and MQTT adapters are
+implemented. The provider-independent LLM gateway, tenant-scoped agent runtime,
+workflow orchestration with approval gates, statistical ML pipeline, retention
+policies, alert rules and Prometheus metrics are operational. A labelled demo
+dataset can be seeded locally. No credentials are seeded and no tenant identity
+is accepted from a request header.
 
 ## Stack
 
@@ -20,7 +30,7 @@ no fake authentication and no seeded credentials.
 | Backend | Python 3.11+, FastAPI, Pydantic 2, SQLAlchemy 2 (async), Alembic |
 | Database | MySQL 8 (utf8mb4) |
 | AI | Provider-independent contracts for OpenAI, Anthropic Claude and Groq |
-| ML | Python, pandas, NumPy, scikit-learn (lazy-loaded by future implementations) |
+| ML | Python, pandas, NumPy, scikit-learn (statistical baseline and trend models) |
 | Deployment | Static frontend build, Python WSGI/ASGI app, cron-compatible tasks |
 
 ## Repository layout
@@ -36,14 +46,14 @@ no fake authentication and no seeded credentials.
 │   │   ├── schemas/         Pydantic contracts
 │   │   ├── repositories/    organization-scoped data access
 │   │   ├── services/        business services
-│   │   ├── security/        password, JWT and tenant primitives
-│   │   ├── connectors/      external system contracts (scaffold)
-│   │   ├── intelligence/    insight engine contracts (scaffold)
+│   │   ├── security/        password, JWT, MFA, tenant and authorization primitives
+│   │   ├── connectors/      connector contracts, registry, CSV and webhook adapters
+│   │   ├── intelligence/    insight engine contracts
 │   │   ├── llm/             provider-independent LLM gateway
-│   │   ├── ml/              model contracts (scaffold)
-│   │   ├── agents/          agent contracts (scaffold)
-│   │   ├── workflows/       workflow contracts (scaffold)
-│   │   ├── memory/          memory store contracts (scaffold)
+│   │   ├── ml/              statistical training, scoring and anomaly detection
+│   │   ├── agents/          bounded tool contracts
+│   │   ├── workflows/       workflow contracts
+│   │   ├── memory/          namespaced memory contracts
 │   │   └── tasks/           cron task registry and CLI
 │   ├── alembic/             migration environment and versions
 │   ├── tests/               pytest suite (real MySQL)
@@ -138,6 +148,81 @@ curl http://127.0.0.1:5173/api/v1/health
 Interactive API documentation is available at `http://127.0.0.1:8000/docs`
 when `ENABLE_DOCS=true`.
 
+### 5. Create the first organization
+
+Registration is the only public write path. It creates the organization, the
+owner user, an active membership, the default roles and an authenticated
+session.
+
+```bash
+curl -sS -X POST http://127.0.0.1:8000/api/v1/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "organization_name": "North River Works",
+    "organization_slug": "north-river",
+    "email": "owner@northriver.example",
+    "password": "replace-with-a-long-password",
+    "full_name": "Maya Chen"
+  }'
+```
+
+The response contains a short-lived access token and the current session
+bundle. Login failures are deliberately generic so they do not disclose
+whether an email exists. The refresh token is set as an HttpOnly cookie scoped to
+`/api/v1/auth`; the CSRF token is returned in the body and set as a
+non-HttpOnly cookie. Send `Authorization: Bearer <access_token>` on API calls
+and `X-CSRF-Token: <csrf_token>` on refresh and logout calls.
+
+Open `http://localhost:5173` and sign in with the same credentials. The
+frontend keeps the access token in memory only and restores the session with
+the HttpOnly refresh cookie.
+
+### 6. Optional: seed the labelled demo workspace
+
+The seed is idempotent and refuses to run when `ENVIRONMENT=production`.
+
+```bash
+cd backend
+python -m app.tasks.cli seed-demo
+# Rebuild the demo workspace from scratch:
+python -m app.tasks.cli seed-demo --reset
+```
+
+Demo login: `owner@humisense.demo` / `DemoPass!2345`. Every demo record is
+labelled `SIMULATED` or `DEMO` in its title or metadata. The seed creates an
+organization, owner, employees, departments, tasks, approvals, work items,
+documents, knowledge records, audit history and three connectors (CSV, Canary
+and webhook). It never uses real customer data.
+
+## Frontend console
+
+The console is a Vite + React + TypeScript SPA with a persistent operating
+shell:
+
+| Route | Surface |
+| --- | --- |
+| `/` | Morning briefing, today's work, approvals, line health and agent activity |
+| `/inbox` | Unified work queue with search, source/status/priority filters and manual capture |
+| `/production` | Asset hierarchy, line health, anomalies and shift output |
+| `/copilot` | Grounded industrial copilot conversation with visible context and guardrails |
+| `/workforce` | Agent roster, capacity and governance boundaries |
+| `/companion` | Full-page companion conversation |
+| `/documents` | Document upload, version history, knowledge records and tenant-scoped search |
+| `/operations` | Task board, comments, employees, departments and the audit trail |
+| `/connectors` | Connector catalog, onboarding wizard, health, sync history and quarantine |
+| `/settings` | Organization, access, connections, notifications, appearance and platform health |
+| `/login` | Sign in to an existing account |
+| `/register` | Create an organization and its first owner |
+
+All workspace routes are protected. The shell restores a session from the
+HttpOnly refresh cookie on page load, refreshes the access token before it
+expires, and redirects unauthenticated visitors to `/login`. Domain surfaces read tenant-scoped API data. Authenticated screens show empty
+states when the API has no records; they never substitute simulated production
+records. The companion and copilot send prompts through the authenticated,
+provider-neutral completion endpoint. Health, metrics and service metadata are
+always read from the API. The shell never trusts an organization id from a
+request header.
+
 ## Manual database setup
 
 If you are not using Docker, run these statements as a MySQL administrator.
@@ -182,9 +267,16 @@ alembic revision --autogenerate -m "describe change"  # create a new revision
 alembic downgrade -1                              # roll back one revision
 ```
 
-The initial migration creates `organizations` and `users`, including the
-composite unique key `(organization_id, email)`. The Layer 02 migration
-(`1fb9c7ca781d`) adds the core data architecture: roles, permissions,
+The latest revision (`b2c3d4e5f6a7`) adds approval expiry timestamps and task
+comment indexes for Layer 05F. The previous revision (`a1b2c3d4e5f6`) added
+Layer 05B: tenant SMTP and branding, WebAuthn passkey credentials and one-time
+challenges, plus step-up re-authentication. Layer 05A (`2645bbcf9557`) added user lock state, MFA
+credentials and recovery codes, rate-limit buckets, revoked MFA challenges,
+durable email outbox, organization lifecycle status/history and security events.
+The initial migration creates `organizations` and `users`. The authentication
+migration makes email globally unique so one person has one identity, while
+memberships let that identity join several organizations. The Layer 02
+migration (`1fb9c7ca781d`) adds the core data architecture: roles, permissions,
 departments, employees, connectors, connected accounts, source events, work
 items, tasks, AI executions, approvals, conversations, messages, documents,
 production lines, machines, industrial tags, sensor readings, anomalies,
@@ -193,14 +285,21 @@ recommendations, audit events, notifications and knowledge records.
 ## Tests and quality gates
 
 ```bash
-# Backend: 83 tests against real MySQL 8 (schema is migrated automatically).
+# Backend: 146 tests against real MySQL 8 (schema is migrated automatically).
 cd backend && .venv/bin/python -m pytest
 
 # Backend lint.
 cd backend && .venv/bin/ruff check .
 
-# Frontend: 22 tests (Vitest + Testing Library, real HTTP server for the client).
+# Frontend: 28 tests (Vitest + Testing Library, real HTTP server for the client).
 cd frontend && npm test
+
+# Frontend lint, typecheck and production build.
+cd frontend && npm run lint && npm run typecheck && npm run build
+
+# Browser E2E: 2 Playwright tests (starts backend and Vite automatically).
+# One-time browser install: npx playwright install chromium
+cd frontend && npx playwright test
 
 # Frontend typecheck and production build.
 cd frontend && npm run build
@@ -215,7 +314,7 @@ Quality gate checklist for this layer:
 | MySQL connectivity | `curl -i localhost:8000/api/v1/health/ready` | `200`, `database.status=ok` |
 | Alembic migrations | `cd backend && alembic upgrade head` | reaches head |
 | Health endpoint | `curl localhost:8000/api/v1/health/live` | `200` |
-| Tests pass | `pytest` and `npm test` | 83 + 22 passing |
+| Tests pass | `pytest`, `npm test`, `npx playwright test` | 127 + 27 + 2 passing |
 | README setup | follow this document | reproducible |
 
 ## API surface
@@ -227,6 +326,40 @@ Quality gate checklist for this layer:
 | `GET` | `/api/v1/health/live` | Liveness probe (process only) |
 | `GET` | `/api/v1/health/ready` | Readiness probe (returns `503` when degraded) |
 | `GET` | `/api/v1/meta` | Version, environment and module registry |
+| `POST` | `/api/v1/auth/register` | Create an organization and owner session |
+| `POST` | `/api/v1/auth/login` | Authenticate and create a session |
+| `POST` | `/api/v1/auth/refresh` | Rotate a refresh token and issue a new access token |
+| `GET` | `/api/v1/auth/me` | Current user, organization, roles and permissions |
+| `POST` | `/api/v1/auth/logout` | Revoke the current session |
+| `POST` | `/api/v1/auth/logout-all` | Revoke every session for the user |
+| `GET` | `/api/v1/auth/mfa/status` | Read MFA enrollment and enabled state |
+| `POST` | `/api/v1/auth/mfa/enroll` | Start TOTP enrollment (password re-authentication) |
+| `POST` | `/api/v1/auth/mfa/activate` | Confirm TOTP and return one-time recovery codes |
+| `POST` | `/api/v1/auth/mfa/verify` | Complete a login challenge (TOTP or recovery code) |
+| `POST` | `/api/v1/auth/mfa/disable` / `recovery-codes/regenerate` | Re-authenticated MFA changes |
+| `GET` | `/api/v1/auth/sessions` | List the caller's active sessions |
+| `DELETE` | `/api/v1/auth/sessions/{id}` | Revoke one of the caller's sessions |
+| `POST` | `/api/v1/auth/step-up` | Re-authenticate for a sensitive action |
+| `GET` | `/api/v1/auth/passkeys` | List the caller's passkeys |
+| `POST` | `/api/v1/auth/passkeys/register/options` / `verify` | Register a WebAuthn passkey |
+| `POST` | `/api/v1/auth/passkeys/login/options` / `verify` | Passwordless passkey sign-in |
+| `DELETE` | `/api/v1/auth/passkeys/{id}` | Remove a passkey after password re-authentication |
+| `POST` | `/api/v1/auth/switch-organization` | Issue a session for another active membership |
+| `POST` | `/api/v1/auth/invitations/accept` | Accept an invitation and create/attach a user |
+| `POST` | `/api/v1/auth/password-reset/request` / `confirm` | Password reset flow |
+| `POST` | `/api/v1/auth/email-verification/request` / `confirm` | Email verification flow |
+| `GET/PATCH` | `/api/v1/organizations/current` | Read or update the current organization |
+| `PUT` | `/api/v1/organizations/current/email` | Tenant SMTP, sender and branding settings (step-up) |
+| `GET` | `/api/v1/organizations/current/email/outbox` / `stats` | Delivery dashboard |
+| `POST` | `/api/v1/organizations/current/email/outbox/{id}/retry` | Retry a failed email |
+| `GET/PATCH` | `/api/v1/organizations/current/members` | List or change memberships |
+| `POST/DELETE` | `/api/v1/organizations/current/members/{id}/roles` | Assign or remove membership roles |
+| `GET/POST` | `/api/v1/organizations/current/invitations` | List or create invitations |
+| `POST` | `/api/v1/organizations/current/invitations/{id}/resend` / `revoke` | Reissue a one-time token or revoke an invitation |
+| `POST` | `/api/v1/organizations/current/members/{id}/unlock` | Clear a sign-in lock |
+| `POST` | `/api/v1/organizations/current/members/{id}/mfa-reset` | Reset a member's MFA |
+| `GET/POST` | `/api/v1/platform/organizations` | Platform-admin tenant inventory and lifecycle |
+| `POST` | `/api/v1/platform/organizations/{id}/suspend` / `reactivate` / `archive` | Tenant lifecycle with audit history |
 | `GET/POST` | `/api/v1/work-items` | Work intake list/create |
 | `GET/PATCH/DELETE` | `/api/v1/work-items/{id}` | Read, update, soft delete |
 | `GET/POST` | `/api/v1/tasks` | Business task list/create |
@@ -238,7 +371,16 @@ Quality gate checklist for this layer:
 | `POST` | `/api/v1/approvals/{id}/decision` | Approve or reject |
 | `POST` | `/api/v1/approvals/{id}/result` | Record execution/verification result |
 | `GET/POST` | `/api/v1/departments`, `/api/v1/employees` | People directory |
-| `GET/POST` | `/api/v1/connectors`, `/api/v1/connected-accounts` | Connected systems |
+| `GET/POST` | `/api/v1/connectors` | Connector lifecycle and configuration |
+| `GET` | `/api/v1/connectors/catalog` | Supported connector definitions and readiness |
+| `POST` | `/api/v1/connectors/{id}/connect`, `/disconnect`, `/test` | Authenticate, disconnect or test |
+| `POST` | `/api/v1/connectors/{id}/csv` | Upload CSV rows into the ingestion pipeline |
+| `POST` | `/api/v1/connectors/{id}/sync` | Poll an operational connector |
+| `POST` | `/api/v1/webhooks/{webhook_key}` | Public HMAC-signed webhook receiver |
+| `GET` | `/api/v1/connectors/{id}/health` | Connector health and quarantine count |
+| `GET` | `/api/v1/connectors/{id}/runs`, `/deliveries`, `/quarantine` | Delivery history |
+| `POST` | `/api/v1/connectors/{id}/quarantine/{qid}/retry`, `/discard` | Replay or dismiss a bad record |
+| `GET/POST` | `/api/v1/connected-accounts` | Connected system accounts |
 | `GET/POST` | `/api/v1/source-events` | Idempotent inbound events |
 | `POST` | `/api/v1/source-events/{id}/work-item` | Convert an event to work |
 | `GET/POST` | `/api/v1/conversations`, `/api/v1/documents` | Collaboration records |
@@ -252,9 +394,18 @@ Quality gate checklist for this layer:
 | `GET/POST` | `/api/v1/roles`, `/api/v1/permissions` | Access catalogue (tenant admin; global permissions need `superadmin`) |
 | `GET` | `/docs` | OpenAPI UI (when enabled) |
 
-Every path except `/`, health, meta and docs requires
-`Authorization: Bearer <JWT>`. The organization is read from the verified token;
-`X-Organization-Id` and similar headers are ignored.
+Every path except `/`, health, meta, docs, registration/login/refresh,
+password-reset/email-verification confirmation, invitation acceptance, the
+static connector catalog and the HMAC-authenticated webhook receiver requires
+`Authorization: Bearer <JWT>`. Access tokens are bound to a server-side
+session, checked against a revocation list and validated against the user,
+organization and active membership on every request. The organization is read
+from the verified token; `X-Organization-Id` and similar headers are ignored.
+Authorization is permission-based through a central route-to-permission map,
+not through role names embedded in the client. Platform administration requires
+the database `is_superuser` flag, never a token role. When an organization sets
+`mfa_required`, a principal without an enabled authenticator may only read its
+profile, organization, and MFA endpoints until enrollment is complete.
 
 Errors always use one envelope:
 
@@ -279,7 +430,7 @@ query requires it.
 
 | Group | Entities |
 | --- | --- |
-| Tenancy and access | Organization, User, Role, Permission, UserRole |
+| Tenancy and access | Organization, User, Organization Membership, Invitation, Role, Permission, UserRole, Auth Session, Revoked Access Token, Password Reset Token, Email Verification Token |
 | People | Department, Employee |
 | Integration | Connector, Connected Account, Source Event |
 | Work and AI | Work Item, Task, AI Execution, Approval |
@@ -312,9 +463,107 @@ Key rules:
 - **UTC timestamps** are database defaults; the MySQL session is pinned to
   `+00:00`.
 
-All data routes are tenant-scoped from a verified JWT. There is no login
-endpoint yet, so tokens must be issued by the authentication slice when it
-lands; tests issue signed tokens directly.
+All data routes are tenant-scoped from a verified JWT. Tokens are issued by
+the registration and login endpoints and are bound to a server-side session.
+Tests exercise the public auth API and also create sessions directly when a
+test needs a specific permission set.
+
+## Connector platform (Layer 04)
+
+Every source implements the same stateless contract in
+`backend/app/connectors/base.py`:
+
+```text
+validate_config → connect/authenticate → receive | fetch → normalize
+                → validate → delivery identity → source event → work item
+```
+
+- **Registry**: `build_connector_registry()` registers one definition per
+  connector type at startup. `GET /connectors/catalog` reports which adapters
+  are operational and which are prepared.
+- **Operational today**: `csv` (tenant-scoped file upload with configurable
+  field mapping), `webhook` (unguessable URL key plus HMAC-SHA256 signature
+  over the raw body, replay window and JSON validation), `email` polling, and
+  `canary` (Canary Labs Views Read API 21.4).
+- **Prepared interfaces**: `teams`, `slack`, `whatsapp_business`, `erp`, `crm`,
+  `custom`, `rest`, `opcua`, `mqtt` and `other`. They define configuration and
+  credential fields but return `501` until a real vendor adapter is built and
+  tested.
+- **Credentials**: connector credentials and webhook secrets are encrypted with
+  Fernet before persistence and are never returned by an API response. Set
+  `CONNECTOR_ENCRYPTION_KEY` in production; otherwise the key is derived from
+  `SECRET_KEY`.
+- **Idempotency**: each delivery has a deterministic key and a tenant-scoped
+  unique constraint. Replaying the same CSV or webhook event returns
+  `records_duplicate` and does not create a second source event.
+- **Quarantine**: malformed rows are persisted with their payload and error,
+  not dropped. Operators can retry or discard them through the API.
+- **Retries**: transient failures use exponential backoff. Run
+  `python -m app.tasks.cli run connector-retry` from cron to replay due
+  deliveries and quarantine exhausted ones.
+- **Tenant isolation**: connector lookup, runs, deliveries, quarantine and
+  source events all carry `organization_id`. The public webhook endpoint is
+  the only unauthenticated data path, and it authenticates the request with the
+  connector's HMAC secret.
+
+Example CSV upload:
+
+```bash
+curl -X POST "http://127.0.0.1:8000/api/v1/connectors/$CONNECTOR_ID/csv" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -F "file=@work.csv;type=text/csv"
+```
+
+Example webhook signature:
+
+```bash
+BODY='{"id":"evt-1","title":"Line stopped"}'
+SIGNATURE=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$WEBHOOK_SECRET" -hex | sed 's/^.* //')
+curl -X POST "$WEBHOOK_URL" \
+  -H "Content-Type: application/json" \
+  -H "X-Humisense-Signature: sha256=$SIGNATURE" \
+  -H "X-Humisense-Timestamp: $(date +%s)" \
+  --data "$BODY"
+```
+
+## Canary historian (Layer 05)
+
+The Canary integration is a real, read-only implementation of the Canary Views
+Read API 21.4. It discovers views, assets and tags, maps tags to machines,
+synchronizes historical readings, polls live-data tokens, preserves source
+quality and computes freshness from source timestamps.
+
+```bash
+cd backend
+source .venv/bin/activate
+alembic upgrade head
+python -m app.tasks.cli seed-demo
+python -m app.tasks.cli seed-canary --scenario mixed --history-hours 6
+```
+
+Open `http://localhost:5173/canary`. The seed command creates a clearly labelled
+SIMULATED connection for local verification. It is disabled when
+`ENVIRONMENT=production`. Real connections use an access token, Windows account
+or anonymous access, and are configured from the same page.
+
+- **Read-only**: the adapter never writes to a historian, PLC or machine.
+- **Quality**: `Good`, `Bad`, `Uncertain` and `No Data` are preserved. Missing
+  values are counted and marked `MISSING`; they are never converted to zero.
+  Unknown vendor codes stay `UNKNOWN`.
+- **Idempotency**: `(organization_id, tag_id, source, source_reading_id)` is unique, so
+  replays and live polls do not duplicate readings.
+- **Freshness**: `LIVE`, `DELAYED`, `STALE` and `MISSING` come from the source
+  timestamp, not from Humisense ingestion time.
+- **Scheduling**: run `canary-sync` every five minutes and `canary-live-poll`
+  every minute from cPanel cron.
+- **Tenant isolation**: connections, tags, assets, mappings, sync state, live
+  sessions and readings are all scoped by the authenticated organization.
+- **SSRF**: private network and plain-HTTP targets are blocked unless
+  `CONNECTOR_ALLOW_PRIVATE_NETWORKS` or `CONNECTOR_ALLOW_INSECURE_HTTP` is
+  explicitly enabled by an administrator.
+
+See [`docs/CANARY_INTEGRATION.md`](docs/CANARY_INTEGRATION.md) for the API
+contract, endpoints, security model, cron entries and verification commands.
 
 ## Configuration
 
@@ -324,6 +573,30 @@ Settings live in `backend/app/core/config.py` and are validated at startup.
 | Variable | Required | Notes |
 | --- | --- | --- |
 | `SECRET_KEY` | yes | At least 32 characters. Generate with `secrets.token_urlsafe(48)` |
+| `CONNECTOR_ENCRYPTION_KEY` | production | Encrypts connector credentials and Canary tokens. Falls back to a key derived from `SECRET_KEY` in development |
+| `CONNECTOR_ALLOW_PRIVATE_NETWORKS` | no | Permit private/link-local historian targets, default `false` |
+| `CONNECTOR_ALLOW_INSECURE_HTTP` | no | Permit plain HTTP historian targets, default `false` |
+| `ACCESS_TOKEN_TTL_MINUTES` | no | Access token lifetime, default `15` |
+| `REFRESH_TOKEN_TTL_DAYS` | no | Refresh session lifetime, default `30` |
+| `PASSWORD_RESET_TTL_MINUTES` | no | Password reset token lifetime, default `30` |
+| `EMAIL_VERIFICATION_TTL_HOURS` | no | Email verification token lifetime, default `24` |
+| `INVITATION_TTL_DAYS` | no | Invitation lifetime, default `7` |
+| `REQUIRE_EMAIL_VERIFICATION` | no | Block sign-in until email verification, default `false` |
+| `MFA_ENABLED` | no | Enable TOTP enrollment, default `true` |
+| `MFA_CHALLENGE_TTL_MINUTES` / `MFA_RECOVERY_CODE_COUNT` | no | Challenge lifetime and recovery code count |
+| `STEP_UP_TTL_MINUTES` | no | Step-up token lifetime, default `10` |
+| `WEBAUTHN_ENABLED` / `WEBAUTHN_RP_ID` / `WEBAUTHN_RP_NAME` | passkeys | Relying-party settings; `RP_ID` is the effective domain without scheme or port |
+| `WEBAUTHN_ORIGIN` | passkeys | Exact browser origin; defaults to `FRONTEND_URL` |
+| `EMAIL_TRANSPORT` | no | `console` for development or `smtp` for delivery |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USERNAME` / `SMTP_PASSWORD` | SMTP | Required when `EMAIL_TRANSPORT=smtp` |
+| `EMAIL_FROM_ADDRESS` / `EMAIL_FROM_NAME` | no | Sender identity |
+| `EMAIL_OUTBOX_MAX_ATTEMPTS` / `EMAIL_OUTBOX_BATCH_SIZE` | no | Outbox retry and batch limits |
+| `EMAIL_DEDUP_WINDOW_MINUTES` | no | Suppress duplicate security emails in the window |
+| `TRUST_FORWARDED_HEADERS` / `TRUSTED_PROXY_IPS` | proxy | Only trust `X-Forwarded-*` from these peers |
+| `COOKIE_SECURE` / `COOKIE_SAMESITE` | production | Must be `true` / `lax` (or `strict`) behind HTTPS |
+| `COOKIE_DOMAIN` | split hosts | Shared parent domain such as `.example.com` so the API and frontend can share refresh and CSRF cookies |
+| `CORS_ORIGINS` / `CORS_ALLOW_CREDENTIALS` | split hosts | Exact frontend origin and `true` when the SPA and API use different origins |
+| `CONNECTOR_ENCRYPTION_KEY` | no | Optional dedicated key for connector credentials; falls back to `SECRET_KEY` |
 | `DATABASE_URL` | yes | Must be `mysql+aiomysql://...` targeting MySQL 8 |
 | `ENVIRONMENT` | no | `local`, `test`, `staging`, `production` |
 | `DEBUG` | no | Must be `false` in production |
@@ -349,8 +622,8 @@ origins and wildcard allowed hosts are rejected when `ENVIRONMENT=production`.
 | `schemas` | Pydantic request/response contracts |
 | `repositories` | Organization-scoped queries |
 | `services` | Business logic and orchestration |
-| `security` | Argon2 hashing, JWT, explicit tenant context |
-| `connectors` | Industrial and enterprise system adapters |
+| `security` | Argon2 hashing, JWT sessions, CSRF, permission map, explicit tenant context |
+| `connectors` | Connector registry, credential encryption, CSV/webhook ingestion, quarantine and retries |
 | `intelligence` | Domain insight engines |
 | `llm` | Provider-neutral model gateway |
 | `ml` | Feature and model runtime |
@@ -359,16 +632,55 @@ origins and wildcard allowed hosts are rejected when `ENVIRONMENT=production`.
 | `memory` | Namespaced organizational memory |
 | `tasks` | Cron jobs and CLI runner |
 
-`connectors`, `intelligence`, `ml`, `agents`, `workflows` and `memory` are
-contract scaffolds in this release. They are deliberately not implemented.
+`intelligence` and `memory` remain contract layers. `ml` implements statistical
+baseline and trend training, bounded scoring and anomaly detection. `agents`
+implements a bounded tool runtime with permanent denials and approval gates.
+`workflows` implements sequential execution, approval gates, resume and cancel.
+`connectors` implements CSV, signed webhook, Canary, REST, email, Teams, Slack,
+WhatsApp Business, ERP, CRM, custom manufacturing, OPC-UA and MQTT adapters.
 
 ## Security
 
 - No secrets in source control; `.env` files are ignored.
-- No fake authentication and no login endpoints yet. Data routes require a
-  signed bearer token and reject missing/invalid credentials with `401`.
+- Registration, login, logout, refresh rotation, revocation, password reset,
+  email verification and invitations are implemented. There is no fake
+  authentication path.
+- Access tokens are short-lived and bound to a server-side session (`sid`).
+  Refresh tokens are hashed at rest, rotated on use and reused-token detection
+  revokes the whole token family.
+- The refresh token is an HttpOnly cookie scoped to `/api/v1/auth`. Refresh and
+  logout require a matching CSRF cookie and `X-CSRF-Token` header.
 - Organization scope is never read from `X-Organization-Id` or similar
-  headers. It comes only from the verified token.
+  headers. It comes only from the verified token, and every request re-checks
+  an active organization membership.
+- Authorization uses permissions resolved from the database through a central
+  route-to-permission map. Client-supplied role or tenant identifiers are not
+  trusted.
+- Passwords are Argon2id hashes with a minimum length of 10. Login failures,
+  lockouts, MFA events, refresh reuse, membership changes and platform actions
+  are audited; audit writes are committed even when the request fails.
+- Login, registration, password reset, email verification, invitation
+  acceptance, MFA verification and refresh endpoints are rate limited. Repeated
+  login failures lock the account with capped exponential backoff.
+- TOTP MFA is optional per user and can be required per organization. Recovery
+  codes are hashed at rest, one-time, and shown once. Enrollment, disable and
+  recovery-code regeneration require the current password and a valid factor.
+- WebAuthn passkeys are supported for passwordless sign-in and as a strong
+  second factor. Challenges are server-side, one-time and expire after five
+  minutes. Passkeys can be registered or removed only after password
+  re-authentication.
+- Sensitive actions (platform lifecycle changes and tenant SMTP changes)
+  require a short-lived step-up token bound to the current session. A step-up
+  token is never accepted from another user, organization or session.
+- Password reset, email verification, invitation and security notifications are
+  written to a durable outbox in the same transaction as the business change.
+  `python -m app.tasks.cli run email-outbox` retries delivery with backoff.
+- Each tenant can configure an SMTP relay and sender identity. SMTP passwords
+  are encrypted at rest, never returned by the API, and used only by the
+  delivery worker. Outbox messages carry a stable `Message-ID` across retries
+  so receiving providers can de-duplicate.
+- Active sessions can be listed and revoked individually from the security
+  panel. Revoking the current session clears the refresh and CSRF cookies.
 - All request bodies and query parameters are validated with Pydantic.
 - Errors never expose stack traces, SQL or credentials.
 - Baseline security headers, trusted hosts, CORS allow-listing and request id
@@ -386,8 +698,11 @@ The deployment target is a cPanel-style host:
 2. Deploy `backend/` as a cPanel Python application using
    `passenger_wsgi.py` (ASGI wrapped with `a2wsgi`).
 3. Run `alembic upgrade head` from the cPanel Python environment.
-4. Configure environment variables and grant MySQL privileges.
-5. Add cron entries that call `python -m app.tasks.cli run <task>`.
+4. Configure `EMAIL_TRANSPORT=smtp` and schedule
+   `python -m app.tasks.cli run email-outbox` every minute.
+5. Configure environment variables, including `WEBAUTHN_RP_ID` and
+   `WEBAUTHN_ORIGIN` for the deployed domain, and grant MySQL privileges.
+6. Add cron entries that call `python -m app.tasks.cli run <task>`.
 
 Exact commands, `.htaccess` rules, CORS layout and rollback steps are in
 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
@@ -401,15 +716,53 @@ same environment variables and serve `frontend/dist` as static files.
 - [Development guide](docs/DEVELOPMENT.md)
 - [Deployment guide](docs/DEPLOYMENT.md)
 - [Security model](docs/SECURITY.md)
+- [Master milestone audit](docs/MASTER_MILESTONE_AUDIT.md)
+- [Database schema](docs/DATABASE_SCHEMA.md)
+- [API reference](docs/API_REFERENCE.md)
+- [Connector platform](docs/CONNECTORS.md)
+- [Canary historian integration](docs/CANARY_INTEGRATION.md)
+- [Testing](docs/TESTING.md)
+- [cPanel deployment checklist](docs/DEPLOYMENT_CPANEL.md)
+- [Backup and recovery](docs/BACKUP_AND_RECOVERY.md)
+- [Known limitations](docs/KNOWN_LIMITATIONS.md)
+- [Layer 05A security report](docs/LAYER_05A_SECURITY_REPORT.md)
+- [Layer 05B security report](docs/LAYER_05B_SECURITY_REPORT.md)
+- [Layer 06 production readiness](docs/LAYER_06_PRODUCTION_READINESS.md)
 
 ## Current limitations
 
-- Authentication and user management endpoints are not implemented. Only
-  primitives exist; data routes need a token from the future auth slice.
-- LLM providers validate configuration but do not call vendor APIs yet.
-- Connectors, intelligence, ML, agents, workflows and memory are contracts.
-- Audit events are persisted and readable, but write-side audit calls are
-  service-level and not yet emitted by every mutation.
+- Email delivery is wired through the durable outbox, but the default transport
+  is `console`. Production must set `EMAIL_TRANSPORT=smtp` and the SMTP settings,
+  then run the `email-outbox` cron task every minute. Delivery is at-least-once;
+  a provider timeout after acceptance can produce a duplicate.
+- The settings screen wires members, invitations, roles, connections, MFA,
+  passkeys, active sessions, tenant email/branding and platform administration.
+- Login, registration, reset, verification, invitation, MFA, passkey and refresh
+  endpoints are rate limited in MySQL; repeated failures lock the account with
+  capped backoff. A reverse-proxy/WAF limit is still recommended at the edge.
+- TOTP MFA, recovery codes, WebAuthn passkeys and step-up authentication are
+  implemented. Passkey support requires a compatible browser and correctly
+  configured `WEBAUTHN_RP_ID` / `WEBAUTHN_ORIGIN`.
+- The production entry bundle is ~456 kB; route-level code splitting is in
+  place, with settings as the largest route chunk (~42 kB).
+- LLM providers call vendor APIs through a provider-neutral gateway with
+  per-tenant configuration, default routing, fallback, usage and cost records.
+  Live vendor verification still requires real API credentials.
+- CSV, signed webhooks, Canary Labs historian polling, configurable REST JSON
+  polling, email, Teams, Slack, WhatsApp Business, ERP, CRM, custom
+  manufacturing, OPC-UA and MQTT connectors are implemented. Vendor-specific
+  contracts should be verified against each customer environment before
+  production use.
+- REST polling rejects private and link-local destinations by default. Set
+  `CONNECTOR_ALLOW_PRIVATE_NETWORKS=true` only in a controlled development or
+  on-premise network.
+- ML, agents and workflows are implemented. Intelligence and memory remain
+  contract layers.
+- Retention policies, alert rules, approval expiry, provider health, ML anomaly
+  scans and audit export are implemented as cron tasks and API surfaces.
+- Audit events are persisted and readable. Connector create, connect,
+  disconnect, secret rotation, run completion and quarantine discard emit audit
+  records; not every legacy mutation does yet.
 - Hard deletion of an organization that already has core records is not
   supported because of MySQL's multiple-cascade-path limitation. Use
   `is_active`/archival or an explicit retention job.

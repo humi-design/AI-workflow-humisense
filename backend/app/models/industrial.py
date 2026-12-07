@@ -130,8 +130,16 @@ class IndustrialTag(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 class SensorReading(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "sensor_readings"
     __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "tag_id",
+            "source",
+            "source_reading_id",
+            name="uq_sensor_readings_org_tag_source_reading",
+        ),
         Index("ix_sensor_readings_tag_recorded", "tag_id", "recorded_at"),
         Index("ix_sensor_readings_org_recorded", "organization_id", "recorded_at"),
+        Index("ix_sensor_readings_org_source", "organization_id", "source"),
     )
 
     organization_id: Mapped[str] = mapped_column(
@@ -151,6 +159,22 @@ class SensorReading(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     )
     recorded_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     ingested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    source: Mapped[str] = mapped_column(
+        String(80), nullable=False, default="manual", server_default="manual"
+    )
+    source_reading_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    source_timestamp_text: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    source_quality_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    source_quality_description: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    source_quality_category: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    data_origin: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="REAL", server_default="REAL"
+    )
+    is_aggregate: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("0")
+    )
+    aggregate_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    aggregate_interval: Mapped[str | None] = mapped_column(String(40), nullable=True)
     metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
 
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from app.core.config import Settings
 from app.database.session import Database
@@ -13,6 +13,7 @@ from app.schemas.health import (
     ComponentHealth,
     HealthSummaryResponse,
     LivenessResponse,
+    OperationalHealthResponse,
     ReadinessResponse,
 )
 
@@ -74,4 +75,98 @@ class SystemService:
         return HealthSummaryResponse(
             **readiness.model_dump(),
             uptime_seconds=self._uptime(),
+        )
+
+    async def operational(self) -> OperationalHealthResponse:
+        checks: dict[str, ComponentHealth] = {"database": await self._check_database()}
+        details: dict[str, str | int | float | bool | None] = {}
+        try:
+            from sqlalchemy import func, select
+
+            from app.models.ingestion import ConnectorRun
+            from app.models.integration import Connector
+            from app.models.platform import LLMProviderConfig, MLModel, TaskRun
+
+            async with self._database.session_factory()() as session:
+                latest_run = (
+                    await session.execute(
+                        select(func.max(TaskRun.completed_at)).where(TaskRun.status == "succeeded")
+                    )
+                ).scalar_one()
+                stale_after = self._now().replace(tzinfo=None) - timedelta(
+                    minutes=self._settings.task_heartbeat_stale_minutes
+                )
+                jobs_ok = latest_run is not None and latest_run >= stale_after
+                checks["scheduled_jobs"] = ComponentHealth(
+                    status="ok" if jobs_ok else "unavailable",
+                    detail=(
+                        f"Last successful scheduled task: {latest_run.isoformat()}"
+                        if latest_run
+                        else "No successful scheduled task has run."
+                    ),
+                )
+                details["last_successful_task"] = latest_run.isoformat() if latest_run else None
+                failed_connectors = (
+                    await session.execute(
+                        select(func.count())
+                        .select_from(ConnectorRun)
+                        .where(
+                            ConnectorRun.status == "failed",
+                            ConnectorRun.started_at >= stale_after,
+                        )
+                    )
+                ).scalar_one()
+                checks["connectors"] = ComponentHealth(
+                    status="ok" if failed_connectors == 0 else "unavailable",
+                    detail=f"{failed_connectors} connector run(s) failed in the health window.",
+                )
+                enabled_providers = (
+                    await session.execute(
+                        select(func.count())
+                        .select_from(LLMProviderConfig)
+                        .where(LLMProviderConfig.enabled.is_(True))
+                    )
+                ).scalar_one()
+                unhealthy_providers = (
+                    await session.execute(
+                        select(func.count())
+                        .select_from(LLMProviderConfig)
+                        .where(
+                            LLMProviderConfig.enabled.is_(True),
+                            LLMProviderConfig.last_health_status == "unhealthy",
+                        )
+                    )
+                ).scalar_one()
+                checks["llm_providers"] = ComponentHealth(
+                    status="ok" if unhealthy_providers == 0 else "unavailable",
+                    detail=(
+                        f"{enabled_providers} enabled provider(s), {unhealthy_providers} unhealthy."
+                    ),
+                )
+                details["enabled_llm_providers"] = int(enabled_providers)
+                active_models = (
+                    await session.execute(
+                        select(func.count()).select_from(MLModel).where(MLModel.status == "active")
+                    )
+                ).scalar_one()
+                details["active_ml_models"] = int(active_models)
+                connector_total = (
+                    await session.execute(select(func.count()).select_from(Connector))
+                ).scalar_one()
+                details["connectors_configured"] = int(connector_total)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("operational_health_failed", exc_info=exc)
+            checks["operations"] = ComponentHealth(
+                status="unavailable", detail="Operational checks could not be completed."
+            )
+        status = "ok" if all(item.status == "ok" for item in checks.values()) else "degraded"
+        return OperationalHealthResponse(
+            status=status,
+            service=self._settings.app_name,
+            version=self._settings.app_version,
+            environment=self._settings.environment,
+            timestamp=self._now(),
+            uptime_seconds=self._uptime(),
+            checks=checks,
+            details=details,
         )

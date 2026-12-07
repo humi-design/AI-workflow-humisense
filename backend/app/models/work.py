@@ -207,8 +207,29 @@ class Approval(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         default=ApprovalStatus.PENDING,
         server_default=ApprovalStatus.PENDING.value,
     )
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     decision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     executed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     execution_result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     verification_result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+
+
+class TaskComment(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    __tablename__ = "task_comments"
+    __table_args__ = (
+        Index("ix_task_comments_org_task", "organization_id", "task_id"),
+        Index("ix_task_comments_task_created", "task_id", "created_at"),
+    )
+
+    organization_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    task_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    author_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)

@@ -14,12 +14,27 @@ from app.schemas.common import APIModel
 class ConnectorCreate(APIModel):
     name: str = Field(min_length=1, max_length=160)
     connector_type: ConnectorType
+    connector_key: str | None = Field(default=None, max_length=80)
     status: ConnectorStatus = ConnectorStatus.INACTIVE
     description: str | None = None
     config: dict[str, Any] = Field(default_factory=dict)
+    credentials: dict[str, str] = Field(default_factory=dict, repr=False)
+    webhook_secret: str | None = Field(default=None, min_length=16, max_length=512, repr=False)
+    webhook_enabled: bool | None = None
     credentials_ref: str | None = Field(default=None, max_length=255)
     is_active: bool = True
     metadata_json: dict[str, Any] = Field(default_factory=dict)
+
+
+class ConnectorUpdate(APIModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    description: str | None = None
+    config: dict[str, Any] | None = None
+    credentials: dict[str, str] | None = Field(default=None, repr=False)
+    webhook_secret: str | None = Field(default=None, min_length=16, max_length=512, repr=False)
+    webhook_enabled: bool | None = None
+    is_active: bool | None = None
+    metadata_json: dict[str, Any] | None = None
 
 
 class ConnectorRead(APIModel):
@@ -31,6 +46,14 @@ class ConnectorRead(APIModel):
     description: str | None = None
     config: dict[str, Any]
     last_synced_at: datetime | None = None
+    last_health_check_at: datetime | None = None
+    last_error: str | None = None
+    last_error_at: datetime | None = None
+    consecutive_failures: int = 0
+    has_credentials: bool = False
+    has_webhook_secret: bool = False
+    webhook_enabled: bool = False
+    webhook_path: str | None = None
     is_active: bool
     metadata_json: dict[str, Any]
     created_at: datetime

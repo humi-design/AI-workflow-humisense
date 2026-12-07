@@ -6,19 +6,23 @@ keeps tests able to build an isolated app with their own settings.
 
 from __future__ import annotations
 
+import hmac
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import PlainTextResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.v1.router import api_router
+from app.connectors.bootstrap import build_connector_registry
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
+from app.core.metrics import render_metrics
 from app.core.middleware import RequestContextMiddleware, SecurityHeadersMiddleware
 from app.database.session import Database
 from app.services.system import SystemService
@@ -82,6 +86,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings=settings,
         started_at=started_at,
     )
+    app.state.connector_registry = build_connector_registry()
 
     register_exception_handlers(app)
 
@@ -101,12 +106,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_origins=settings.cors_origins,
         allow_credentials=settings.cors_allow_credentials,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "Accept", "X-Request-ID"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "Accept",
+            "X-Request-ID",
+            "X-CSRF-Token",
+            "X-Step-Up-Token",
+        ],
         expose_headers=["X-Request-ID"],
         max_age=600,
     )
 
     app.include_router(api_router, prefix=settings.api_v1_prefix)
+
+    @app.get("/metrics", include_in_schema=False, response_class=PlainTextResponse)
+    async def metrics_endpoint(
+        authorization: str | None = Header(default=None),
+    ) -> PlainTextResponse:
+        if not settings.metrics_enabled:
+            raise HTTPException(status_code=404)
+        expected = settings.metrics_token.get_secret_value() if settings.metrics_token else None
+        if expected:
+            supplied = (authorization or "").removeprefix("Bearer ").strip()
+            if not hmac.compare_digest(supplied, expected):
+                raise HTTPException(status_code=401, detail="Metrics authentication failed.")
+        elif settings.is_production:
+            raise HTTPException(status_code=404)
+        return PlainTextResponse(render_metrics(), media_type="text/plain; version=0.0.4")
 
     @app.get("/", include_in_schema=False)
     async def service_root() -> dict[str, str | None]:

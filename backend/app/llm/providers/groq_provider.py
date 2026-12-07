@@ -1,14 +1,25 @@
-"""Groq provider placeholder."""
+"""Groq OpenAI-compatible provider."""
 
 from __future__ import annotations
 
-from pydantic import SecretStr
-
-from app.llm.providers.base import PlaceholderProvider
+from app.llm.providers.openai_provider import OpenAIProvider
 
 
-class GroqProvider(PlaceholderProvider):
+class GroqProvider(OpenAIProvider):
     name = "groq"
+    provider_name = "Groq"
+    endpoint = "https://api.groq.com/openai/v1/chat/completions"
 
-    def __init__(self, *, model: str, api_key: SecretStr | None) -> None:
-        super().__init__(model=model, api_key=api_key)
+    async def health(self) -> bool:
+        if not self.configured:
+            return False
+        try:
+            await self._request(
+                "GET",
+                "https://api.groq.com/openai/v1/models",
+                headers={"Authorization": f"Bearer {self._key()}"},
+                retries=0,
+            )
+            return True
+        except Exception:  # noqa: BLE001
+            return False
