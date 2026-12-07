@@ -108,9 +108,7 @@ class WebhookConnector(ConnectorDefinition):
                 source=config.source,
                 source_record_id=record_id,
                 event_type=(
-                    text(body.get("event_type"))
-                    or text(body.get("type"))
-                    or config.event_type
+                    text(body.get("event_type")) or text(body.get("type")) or config.event_type
                 )[:80],
             )
         ]

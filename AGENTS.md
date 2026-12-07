@@ -16,10 +16,10 @@ Humisense Brain — industrial AI operating system. Modular monolith.
 
 ```bash
 docker compose up -d mysql
-cd backend && .venv/bin/python -m pytest          # 115 tests, real MySQL
+cd backend && .venv/bin/python -m pytest          # 135 tests, real MySQL
 cd backend && .venv/bin/ruff check .
 cd backend && .venv/bin/alembic upgrade head
-cd frontend && npm test                           # 27 tests
+cd frontend && npm test                           # 28 tests
 cd frontend && npx playwright test                # 2 browser E2E tests
 cd frontend && npm run build
 ```
@@ -35,7 +35,7 @@ cd frontend && npm run build
   required. Async SQLAlchemy requires `sqlalchemy[asyncio]` (greenlet).
 - Tests use a real MySQL schema (`humisense_test`), run Alembic automatically,
   and delete all registered tables between tests. Override with
-  `TEST_DATABASE_URL`. The suite is 115 backend + 27 frontend + 2 Playwright
+  `TEST_DATABASE_URL`. The suite is 135 backend + 28 frontend + 2 Playwright
   tests. Playwright starts both servers and clears the local `register-ip`
   rate-limit bucket before each run.
 - MySQL cannot drop an index that backs a foreign key; the Layer 02 migration
@@ -87,8 +87,8 @@ cd frontend && npm run build
 - CSV uploads require `python-multipart`; they enforce media type, active
   connector state, row/byte limits and connector field mapping.
 - Frontend connector client lives in `src/lib/api/connectors.ts`; the settings
-  Connections tab reads `/connectors` when a session token exists and falls
-  back to labelled demo rows otherwise.
+  Connections tab reads tenant-scoped `/connectors` data. There is no
+  frontend demo fallback.
 - Services validate referenced foreign keys against the caller's organization
   before writing. Keep that check when adding new relations.
 - Auth endpoints are public only for register/login/refresh/invitation accept/
@@ -98,9 +98,11 @@ cd frontend && npm run build
   `/api` to port 8000 in development. `npm run build` runs `tsc -b` first.
 - The console shell lives in `src/components/layout` and `src/components/shell`;
   routes are `/`, `/inbox`, `/production`, `/copilot`, `/workforce`,
-  `/companion`, `/settings`; `/login` and `/register` are public. Domain screens
-  fall back to labelled demo fixtures when the live API fails; health/meta always
-  use the live API. Never add an organization header or fake sign-in.
+  `/companion`, `/documents`, `/operations`, `/connectors`, `/settings`;
+  `/login` and `/register` are public. Domain screens render empty states when
+  the API has no records; there are no demo fixtures. Companion and copilot
+  calls use the authenticated `/ai/complete` endpoint. Never add an organization
+  header or fake sign-in.
 - `Makefile` targets wrap the common workflows (`make help`).
 - cPanel deployment uses `backend/passenger_wsgi.py` with `a2wsgi`.
 
@@ -182,3 +184,20 @@ cd frontend && npm run build
   production.
 - Remaining P0 work: real Canary verification, real cPanel deployment/restore
   drill, and live vendor adapters for the remaining prepared connectors.
+
+
+## Layer 06 production readiness
+
+- Migration head is `ca893d55544a`. Its downgrade drops tables directly; do not
+  add `drop_index` for FK-backed indexes.
+- Audit verification recomputes every event hash from persisted fields. Audit
+  timestamps are whole-second and strictly increasing per organization. Do not
+  change either rule without updating `AuditService.verify_chain`.
+- `tests/test_layer06_platform.py` covers telemetry aggregation, AI provider
+  tenant isolation, agents, workflows, ML, retention, alerts and audit tamper
+  detection.
+- Frontend has no runtime demo data file. Domain types live in
+  `src/lib/domain-types.ts`. Keep new screens on typed API clients and empty
+  states.
+- `docs/LAYER_06_PRODUCTION_READINESS.md` records the implementation and
+  verification commands.

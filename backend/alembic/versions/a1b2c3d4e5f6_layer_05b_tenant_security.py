@@ -21,8 +21,12 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     op.add_column("organizations", sa.Column("brand_name", sa.String(length=160), nullable=True))
-    op.add_column("organizations", sa.Column("brand_primary_color", sa.String(length=7), nullable=True))
-    op.add_column("organizations", sa.Column("brand_logo_url", sa.String(length=500), nullable=True))
+    op.add_column(
+        "organizations", sa.Column("brand_primary_color", sa.String(length=7), nullable=True)
+    )
+    op.add_column(
+        "organizations", sa.Column("brand_logo_url", sa.String(length=500), nullable=True)
+    )
     op.add_column(
         "organizations",
         sa.Column("smtp_enabled", sa.Boolean(), server_default=sa.text("0"), nullable=False),
@@ -42,8 +46,12 @@ def upgrade() -> None:
         "organizations",
         sa.Column("smtp_use_ssl", sa.Boolean(), server_default=sa.text("0"), nullable=False),
     )
-    op.add_column("organizations", sa.Column("email_from_address", sa.String(length=255), nullable=True))
-    op.add_column("organizations", sa.Column("email_from_name", sa.String(length=160), nullable=True))
+    op.add_column(
+        "organizations", sa.Column("email_from_address", sa.String(length=255), nullable=True)
+    )
+    op.add_column(
+        "organizations", sa.Column("email_from_name", sa.String(length=160), nullable=True)
+    )
 
     op.create_table(
         "webauthn_credentials",
@@ -58,12 +66,24 @@ def upgrade() -> None:
         sa.Column("id", sa.String(length=36), nullable=False),
         sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], name=op.f("fk_webauthn_credentials_user_id_users"), ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["user_id"],
+            ["users.id"],
+            name=op.f("fk_webauthn_credentials_user_id_users"),
+            ondelete="CASCADE",
+        ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_webauthn_credentials")),
         sa.UniqueConstraint("credential_id", name="uq_webauthn_credentials_credential_id"),
     )
-    op.create_index(op.f("ix_webauthn_credentials_user_id"), "webauthn_credentials", ["user_id"], unique=False)
-    op.create_index("ix_webauthn_credentials_user_created", "webauthn_credentials", ["user_id", "created_at"], unique=False)
+    op.create_index(
+        op.f("ix_webauthn_credentials_user_id"), "webauthn_credentials", ["user_id"], unique=False
+    )
+    op.create_index(
+        "ix_webauthn_credentials_user_created",
+        "webauthn_credentials",
+        ["user_id", "created_at"],
+        unique=False,
+    )
 
     op.create_table(
         "webauthn_challenges",
@@ -76,14 +96,33 @@ def upgrade() -> None:
         sa.Column("id", sa.String(length=36), nullable=False),
         sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
-        sa.ForeignKeyConstraint(["organization_id"], ["organizations.id"], name=op.f("fk_webauthn_challenges_organization_id_organizations"), ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], name=op.f("fk_webauthn_challenges_user_id_users"), ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["organization_id"],
+            ["organizations.id"],
+            name=op.f("fk_webauthn_challenges_organization_id_organizations"),
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["user_id"],
+            ["users.id"],
+            name=op.f("fk_webauthn_challenges_user_id_users"),
+            ondelete="CASCADE",
+        ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_webauthn_challenges")),
         sa.UniqueConstraint("challenge"),
     )
-    op.create_index(op.f("ix_webauthn_challenges_user_id"), "webauthn_challenges", ["user_id"], unique=False)
-    op.create_index("ix_webauthn_challenges_user_expires", "webauthn_challenges", ["user_id", "expires_at"], unique=False)
-    op.create_index("ix_webauthn_challenges_consumed", "webauthn_challenges", ["consumed_at"], unique=False)
+    op.create_index(
+        op.f("ix_webauthn_challenges_user_id"), "webauthn_challenges", ["user_id"], unique=False
+    )
+    op.create_index(
+        "ix_webauthn_challenges_user_expires",
+        "webauthn_challenges",
+        ["user_id", "expires_at"],
+        unique=False,
+    )
+    op.create_index(
+        "ix_webauthn_challenges_consumed", "webauthn_challenges", ["consumed_at"], unique=False
+    )
 
 
 def downgrade() -> None:

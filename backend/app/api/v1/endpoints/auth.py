@@ -120,9 +120,7 @@ async def register(
     settings: SettingsDep,
 ) -> AuthResponse:
     ip, agent = _request_meta(request)
-    issued = await _service(session, settings).register(
-        payload, ip_address=ip, user_agent=agent
-    )
+    issued = await _service(session, settings).register(payload, ip_address=ip, user_agent=agent)
     _set_session_cookies(response, issued, settings)
     return _auth_response(issued, settings)
 
@@ -171,9 +169,7 @@ async def refresh(
     if not raw:
         raise UnauthorizedError("A refresh session is required.")
     ip, agent = _request_meta(request)
-    issued = await _service(session, settings).refresh(
-        raw, ip_address=ip, user_agent=agent
-    )
+    issued = await _service(session, settings).refresh(raw, ip_address=ip, user_agent=agent)
     _set_session_cookies(response, issued, settings)
     return RefreshResponse(
         access_token=issued.access_token,
@@ -439,9 +435,7 @@ async def email_delivery_status(
 async def organizations(
     principal: PrincipalDep, session: DbSessionDep, settings: SettingsDep
 ) -> list[MembershipRead]:
-    memberships = await _service(session, settings).list_memberships(
-        user_id=principal.user_id
-    )
+    memberships = await _service(session, settings).list_memberships(user_id=principal.user_id)
     return [item for item in memberships if item.status == MembershipStatus.ACTIVE]
 
 
@@ -509,9 +503,7 @@ async def passkey_registration_options(
     user = await UserRepository(session).get_global(principal.user_id)
     if user is None:
         raise UnauthorizedError("The session principal no longer exists.")
-    challenge_id, options = await PasskeyService(
-        session, settings=settings
-    ).begin_registration(
+    challenge_id, options = await PasskeyService(session, settings=settings).begin_registration(
         user=user, password=payload.password, ip_address=ip, user_agent=agent
     )
     return PasskeyRegistrationOptions(challenge_id=challenge_id, options=options)
@@ -702,9 +694,7 @@ async def request_password_reset(
     settings: SettingsDep,
 ) -> MessageResponse:
     ip, _ = _request_meta(request)
-    await _service(session, settings).request_password_reset(
-        email=payload.email, ip_address=ip
-    )
+    await _service(session, settings).request_password_reset(email=payload.email, ip_address=ip)
     return MessageResponse(
         message="If the account exists, a password reset message has been queued.",
         email_status="queued",
@@ -751,9 +741,7 @@ async def request_email_verification(
 
     user = await UserRepository(session).get_global(principal.user_id)
     if user is not None:
-        await _service(session, settings).request_email_verification(
-            user=user, ip_address=ip
-        )
+        await _service(session, settings).request_email_verification(user=user, ip_address=ip)
     return MessageResponse(
         message="If the account exists, a verification message has been queued.",
         email_status="queued",

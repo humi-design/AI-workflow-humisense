@@ -73,9 +73,7 @@ class EmailService:
         user_id: str | None = None,
     ) -> EmailOutbox:
         organization = (
-            await self.session.get(Organization, organization_id)
-            if organization_id
-            else None
+            await self.session.get(Organization, organization_id) if organization_id else None
         )
         rendered = render_email(
             template,
@@ -227,9 +225,7 @@ class EmailService:
             ),
         )
 
-    async def recent_for_user(
-        self, *, template: str, user_id: str
-    ) -> EmailOutbox | None:
+    async def recent_for_user(self, *, template: str, user_id: str) -> EmailOutbox | None:
         if self.settings.email_dedup_window_minutes <= 0:
             return None
         return await self.repo.find_recent_for_user(
@@ -283,9 +279,7 @@ class EmailDispatcher:
         self._explicit_provider = provider
         self.default_provider = provider or build_email_provider(settings)
         self.cipher = SensitiveDataCipher.from_settings(settings, domain="email-outbox")
-        self.smtp_cipher = SensitiveDataCipher.from_settings(
-            settings, domain="organization-smtp"
-        )
+        self.smtp_cipher = SensitiveDataCipher.from_settings(settings, domain="organization-smtp")
 
     def _provider_for(self, organization: Organization | None) -> EmailProvider:
         if self._explicit_provider is not None:
@@ -307,8 +301,7 @@ class EmailDispatcher:
                     "smtp_use_tls": organization.smtp_use_tls,
                     "smtp_use_ssl": organization.smtp_use_ssl,
                     "email_from_address": (
-                        organization.email_from_address
-                        or self.settings.email_from_address
+                        organization.email_from_address or self.settings.email_from_address
                     ),
                     "email_from_name": (
                         organization.email_from_name
@@ -324,9 +317,7 @@ class EmailDispatcher:
         limit = limit or self.settings.email_outbox_batch_size
         async with self.database.session_factory()() as session:
             repo = EmailOutboxRepository(session)
-            await repo.recover_stale(
-                older_than=utcnow() - timedelta(minutes=10)
-            )
+            await repo.recover_stale(older_than=utcnow() - timedelta(minutes=10))
             rows = await repo.claim_due(limit=limit)
             await session.commit()
             row_ids = [row.id for row in rows]

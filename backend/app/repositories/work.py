@@ -81,9 +81,7 @@ class TaskRepository(BaseRepository[Task]):
         )
         return list((await self._session.execute(stmt)).scalars().all())
 
-    async def get_for_work_item(
-        self, *, organization_id: str, work_item_id: str
-    ) -> Task | None:
+    async def get_for_work_item(self, *, organization_id: str, work_item_id: str) -> Task | None:
         stmt = (
             select(Task)
             .join(WorkItem, WorkItem.task_id == Task.id)
@@ -100,9 +98,7 @@ class TaskRepository(BaseRepository[Task]):
 class AIExecutionRepository(BaseRepository[AIExecution]):
     model = AIExecution
 
-    async def list_for_task(
-        self, *, organization_id: str, task_id: str
-    ) -> list[AIExecution]:
+    async def list_for_task(self, *, organization_id: str, task_id: str) -> list[AIExecution]:
         stmt = (
             select(AIExecution)
             .where(
@@ -182,9 +178,7 @@ class ApprovalRepository(BaseRepository[Approval]):
 class TaskCommentRepository(BaseRepository[TaskComment]):
     model = TaskComment
 
-    async def list_for_task(
-        self, *, organization_id: str, task_id: str
-    ) -> list[TaskComment]:
+    async def list_for_task(self, *, organization_id: str, task_id: str) -> list[TaskComment]:
         stmt = (
             select(TaskComment)
             .where(

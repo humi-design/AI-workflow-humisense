@@ -147,10 +147,33 @@ async def _execute(name: str, settings: Settings) -> int:
         connect_timeout_seconds=settings.db_connect_timeout_seconds,
     )
     context = TaskContext(settings=settings, database=database, logger=logging.getLogger("tasks"))
+    from datetime import UTC, datetime
+
+    from app.models.platform import TaskRun
+
+    started = datetime.now(UTC).replace(tzinfo=None)
+    async with database.session_factory()() as session:
+        run = TaskRun(task_name=name, status="running", started_at=started)
+        session.add(run)
+        await session.commit()
+        run_id = run.id
     try:
         await task.handler(context)
+        async with database.session_factory()() as session:
+            record = await session.get(TaskRun, run_id)
+            if record is not None:
+                record.status = "succeeded"
+                record.completed_at = datetime.now(UTC).replace(tzinfo=None)
+                await session.commit()
         return 0
-    except Exception:
+    except Exception as exc:
+        async with database.session_factory()() as session:
+            record = await session.get(TaskRun, run_id)
+            if record is not None:
+                record.status = "failed"
+                record.completed_at = datetime.now(UTC).replace(tzinfo=None)
+                record.error_message = str(exc)[:2000]
+                await session.commit()
         logger.exception("task_failed", extra={"event": "task_failed", "task": name})
         return 1
     finally:

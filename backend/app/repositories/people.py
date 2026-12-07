@@ -27,9 +27,7 @@ class DepartmentRepository(BaseRepository[Department]):
         conditions = self._scoped_where(organization_id)
         if query:
             pattern = f"%{query.strip()}%"
-            conditions.append(
-                or_(Department.name.like(pattern), Department.code.like(pattern))
-            )
+            conditions.append(or_(Department.name.like(pattern), Department.code.like(pattern)))
         stmt = (
             select(Department)
             .where(*conditions)
@@ -64,9 +62,7 @@ class DepartmentRepository(BaseRepository[Department]):
 class EmployeeRepository(BaseRepository[Employee]):
     model = Employee
 
-    async def get_by_number(
-        self, *, organization_id: str, employee_number: str
-    ) -> Employee | None:
+    async def get_by_number(self, *, organization_id: str, employee_number: str) -> Employee | None:
         stmt = select(Employee).where(
             *self._scoped_where(organization_id),
             Employee.employee_number == employee_number,

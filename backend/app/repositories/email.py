@@ -107,11 +107,7 @@ class EmailOutboxRepository:
         stmt = select(EmailOutbox).where(EmailOutbox.organization_id == organization_id)
         if status is not None:
             stmt = stmt.where(EmailOutbox.status == status)
-        stmt = (
-            stmt.order_by(EmailOutbox.created_at.desc())
-            .offset(offset)
-            .limit(limit)
-        )
+        stmt = stmt.order_by(EmailOutbox.created_at.desc()).offset(offset).limit(limit)
         return list((await self.session.execute(stmt)).scalars().all())
 
     async def stats_for_organization(self, *, organization_id: str) -> dict[str, int]:

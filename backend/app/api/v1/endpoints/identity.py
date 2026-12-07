@@ -18,12 +18,8 @@ from app.services.identity import IdentityService
 router = APIRouter(tags=["identity"])
 
 
-@router.get(
-    "/permissions", response_model=list[PermissionRead], summary="List permissions"
-)
-async def list_permissions(
-    principal: PrincipalDep, session: DbSessionDep
-) -> list[PermissionRead]:
+@router.get("/permissions", response_model=list[PermissionRead], summary="List permissions")
+async def list_permissions(principal: PrincipalDep, session: DbSessionDep) -> list[PermissionRead]:
     permissions = await IdentityService(session).list_permissions()
     return [PermissionRead.model_validate(item) for item in permissions]
 
@@ -47,9 +43,7 @@ async def create_permission(
 
 @router.get("/roles", response_model=list[RoleRead], summary="List roles")
 async def list_roles(principal: PrincipalDep, session: DbSessionDep) -> list[RoleRead]:
-    roles = await IdentityService(session).list_roles(
-        organization_id=principal.organization_id
-    )
+    roles = await IdentityService(session).list_roles(organization_id=principal.organization_id)
     return [RoleRead.model_validate(item) for item in roles]
 
 

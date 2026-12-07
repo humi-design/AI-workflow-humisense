@@ -88,9 +88,7 @@ class CsvConnector(ConnectorDefinition):
     def normalize(self, context: ConnectorContext, raw: RawRecord) -> NormalizedRecord:
         config = CsvConnectorConfig.model_validate(context.config)
         payload = raw.payload
-        source_record_id = (
-            text(raw.source_record_id) or text(payload.get(config.id_field))
-        )[:255]
+        source_record_id = (text(raw.source_record_id) or text(payload.get(config.id_field)))[:255]
         if not source_record_id:
             source_record_id = checksum_payload(payload)
         occurred_at: datetime = raw.occurred_at or parse_datetime(

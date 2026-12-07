@@ -22,9 +22,7 @@ def build_provider(settings: Settings, name: LLMProviderName | None = None) -> L
     if provider_name == "openai":
         return OpenAIProvider(model=settings.openai_model, api_key=settings.openai_api_key)
     if provider_name == "anthropic":
-        return AnthropicProvider(
-            model=settings.anthropic_model, api_key=settings.anthropic_api_key
-        )
+        return AnthropicProvider(model=settings.anthropic_model, api_key=settings.anthropic_api_key)
     return GroqProvider(model=settings.groq_model, api_key=settings.groq_api_key)
 
 

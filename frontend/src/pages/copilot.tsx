@@ -1,12 +1,18 @@
 import { ArrowUpRight, CircleCheck, ScanLine, ShieldCheck } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { CompanionConversation } from "@/components/companion/companion-conversation";
 import { PageHeader } from "@/components/shell/page-header";
 import { KeyValue, Panel, SectionHeading } from "@/components/shell/presentation";
 import { StatusIndicator } from "@/components/shell/status-indicator";
 import { Button } from "@/components/ui/button";
-import { copilotPrompts } from "@/lib/demo-data";
+import { useApprovals, useProduction, useWorkItems } from "@/lib/hooks/use-workspace-data";
+
+const SUGGESTIONS = [
+  "Summarize this work item and its risk.",
+  "What evidence would support the next decision?",
+  "Which related signals should I inspect?",
+];
 
 const GUARDRAILS = [
   "Approvals remain human decisions.",
@@ -15,6 +21,17 @@ const GUARDRAILS = [
 ];
 
 export function CopilotPage() {
+  const [params] = useSearchParams();
+  const work = useWorkItems();
+  const approvals = useApprovals();
+  const production = useProduction();
+  const openWork = work.data.filter((item) => !["completed", "cancelled", "rejected"].includes(item.status));
+  const selected = work.data.find((item) => item.id === params.get("work")) ?? openWork[0];
+  const pendingApproval = approvals.data.find((approval) => approval.status === "pending");
+  const contextLabel = selected
+    ? `work item ${selected.code} "${selected.title}", priority ${selected.priority}, status ${selected.status}, category ${selected.category}, ${production.data.anomalies.length} anomalies and ${approvals.data.length} approvals`
+    : `the workspace with ${openWork.length} open work items, ${approvals.data.length} approvals and ${production.data.anomalies.length} anomalies`;
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -25,16 +42,16 @@ export function CopilotPage() {
           <>
             <StatusIndicator tone="ai" label="Companion ready" />
             <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
-              Context: Line 3 · WI-2481
+              Context: {selected ? selected.code : "Workspace"}
             </span>
-            <span className="border border-warning/30 bg-warning/10 px-2 py-1 font-mono text-[9px] uppercase tracking-[0.1em] text-warning-foreground dark:text-warning">
-              Demo conversation
+            <span className="border border-success/30 bg-success/10 px-2 py-1 font-mono text-[9px] uppercase tracking-[0.1em] text-success">
+              Live model
             </span>
           </>
         }
         actions={
           <Button asChild variant="outline">
-            <Link to="/inbox">
+            <Link to={selected ? `/inbox?work=${selected.id}` : "/inbox"}>
               Open work item
               <ArrowUpRight aria-hidden="true" />
             </Link>
@@ -47,15 +64,15 @@ export function CopilotPage() {
           <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
             <div className="flex items-center gap-2">
               <ScanLine className="size-4 text-primary" aria-hidden="true" />
-              <p className="text-sm font-medium">Line 3 investigation</p>
+              <p className="text-sm font-medium">{selected ? selected.title : "Workspace investigation"}</p>
             </div>
             <span className="font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
-              Session 04 · 12:08
+              {selected ? selected.status.replaceAll("_", " ") : "No work item selected"}
             </span>
           </div>
           <CompanionConversation
-            contextLabel="Line 3, work item WI-2481 and the last 50 torque readings"
-            suggestions={copilotPrompts}
+            contextLabel={contextLabel}
+            suggestions={SUGGESTIONS}
             className="min-h-0"
           />
         </Panel>
@@ -65,14 +82,23 @@ export function CopilotPage() {
             <div className="border-b px-4 py-4">
               <SectionHeading title="Current context" description="What the copilot can see." />
             </div>
-            <dl className="grid grid-cols-2 gap-4 px-4 py-4">
-              <KeyValue label="Asset">Line 3 · Fastening 3B</KeyValue>
-              <KeyValue label="Work item">WI-2481</KeyValue>
-              <KeyValue label="Owner">J. Ortiz</KeyValue>
-              <KeyValue label="Signal">Torque +4.2%</KeyValue>
-            </dl>
+            {selected ? (
+              <dl className="grid grid-cols-2 gap-4 px-4 py-4">
+                <KeyValue label="Work item">{selected.code}</KeyValue>
+                <KeyValue label="Priority">{selected.priority}</KeyValue>
+                <KeyValue label="Owner">{selected.owner}</KeyValue>
+                <KeyValue label="Category">{selected.category}</KeyValue>
+              </dl>
+            ) : (
+              <p className="px-4 py-6 text-sm text-muted-foreground">
+                No work item is available to ground this conversation.
+              </p>
+            )}
             <div className="border-t px-4 py-3">
-              <StatusIndicator tone="warning" label="Batch release paused" />
+              <StatusIndicator
+                tone={production.data.anomalies.length > 0 ? "warning" : "ok"}
+                label={`${production.data.anomalies.length} open anomalies`}
+              />
             </div>
           </Panel>
 
@@ -97,11 +123,11 @@ export function CopilotPage() {
           <Panel className="px-4 py-4">
             <p className="eyebrow text-muted-foreground">Good next question</p>
             <p className="mt-2 text-sm leading-6">
-              “What evidence would let me release batch A-1842 safely?”
+              “What evidence supports the next decision on this work item?”
             </p>
             <Button asChild variant="ghost" size="sm" className="mt-2 px-0">
-              <Link to="/inbox?approval=ap_117">
-                Open the approval
+              <Link to={pendingApproval ? `/inbox?approval=${pendingApproval.id}` : "/inbox"}>
+                {pendingApproval ? "Open the pending approval" : "Open the inbox"}
                 <ArrowUpRight aria-hidden="true" />
               </Link>
             </Button>

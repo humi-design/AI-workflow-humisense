@@ -60,9 +60,7 @@ async def _org(db_session: AsyncSession, slug: str = "acme"):
     return await OrganizationRepository(db_session).create(name=slug.title(), slug=slug)
 
 
-async def _user(
-    db_session: AsyncSession, org_id: str, email: str = "operator@acme.test"
-):
+async def _user(db_session: AsyncSession, org_id: str, email: str = "operator@acme.test"):
     user = await UserRepository(db_session).create(
         organization_id=org_id, email=email, hashed_password="hash"
     )
@@ -186,9 +184,7 @@ async def test_soft_delete_hides_records_without_erasing_history(
 
     assert await service.repo.get(organization_id=org.id, entity_id=item.id) is None
     assert await service.list(organization_id=org.id) == []
-    stored = (
-        await db_session.execute(select(WorkItem).where(WorkItem.id == item.id))
-    ).scalar_one()
+    stored = (await db_session.execute(select(WorkItem).where(WorkItem.id == item.id))).scalar_one()
     assert stored.deleted_at is not None
 
 
@@ -286,9 +282,7 @@ async def test_approval_tracks_requester_decider_and_results(
         TaskStatus.AI_WORKING,
         TaskStatus.AI_COMPLETED,
     ):
-        await task_service.transition(
-            organization_id=org.id, task_id=task.id, status=status
-        )
+        await task_service.transition(organization_id=org.id, task_id=task.id, status=status)
 
     approvals = ApprovalService(db_session)
     approval = await approvals.create(
@@ -309,9 +303,7 @@ async def test_approval_tracks_requester_decider_and_results(
     decided = await approvals.decide(
         organization_id=org.id,
         approval_id=approval.id,
-        payload=ApprovalDecision(
-            status=ApprovalStatus.APPROVED, decision_note="Budget approved"
-        ),
+        payload=ApprovalDecision(status=ApprovalStatus.APPROVED, decision_note="Budget approved"),
         decided_by_user_id=approver.id,
     )
     assert decided.status == ApprovalStatus.APPROVED
@@ -365,9 +357,7 @@ async def test_conversation_messages_are_ordered_and_tenant_scoped(
     ] == [first.id, second.id]
 
     with pytest.raises(NotFoundError):
-        await service.get_or_404(
-            organization_id=org_b.id, conversation_id=conversation.id
-        )
+        await service.get_or_404(organization_id=org_b.id, conversation_id=conversation.id)
 
 
 async def test_industrial_telemetry_and_anomaly_flow(
@@ -431,9 +421,7 @@ async def test_industrial_telemetry_and_anomaly_flow(
         ),
     )
     assert recommendation.status == "proposed"
-    assert (
-        await service.list_readings(organization_id=org.id, tag_id=tag.id)
-    )[0].id == reading.id
+    assert (await service.list_readings(organization_id=org.id, tag_id=tag.id))[0].id == reading.id
 
     with pytest.raises(NotFoundError):
         await service.create_reading(
@@ -470,9 +458,7 @@ async def test_source_event_ingestion_is_idempotent_and_creates_work_item(
     work_item = await service.create_work_item_from_event(
         organization_id=org.id,
         event_id=first.id,
-        payload=SourceEventWorkItemCreate(
-            title="Bearing noise", category="maintenance"
-        ),
+        payload=SourceEventWorkItemCreate(title="Bearing noise", category="maintenance"),
     )
     assert work_item.source == "email"
     assert work_item.source_event_id == first.id
@@ -497,6 +483,4 @@ async def test_tenant_scoped_unique_constraints_allow_same_values_across_orgs(
 
     assert await departments.count(organization_id=org_a.id) == 1
     assert await departments.count(organization_id=org_b.id) == 1
-    assert (
-        await db_session.execute(select(func.count()).select_from(Role))
-    ).scalar_one() == 2
+    assert (await db_session.execute(select(func.count()).select_from(Role))).scalar_one() == 2

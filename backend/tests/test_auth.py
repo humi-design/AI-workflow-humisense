@@ -28,9 +28,7 @@ from app.services.permissions import ensure_default_roles
 PASSWORD = "correct-horse-battery-staple"
 
 
-def _register(
-    client: TestClient, *, slug: str | None = None, email: str | None = None
-) -> dict:
+def _register(client: TestClient, *, slug: str | None = None, email: str | None = None) -> dict:
     suffix = slug or f"auth-{uuid.uuid4().hex[:10]}"
     response = client.post(
         "/api/v1/auth/register",
@@ -147,60 +145,51 @@ async def test_expired_access_token_is_rejected(
     assert response.status_code == 401
 
 
-def test_refresh_rotation_and_reuse_detection(
-    client: TestClient, settings: Settings
-) -> None:
+def test_refresh_rotation_and_reuse_detection(client: TestClient, settings: Settings) -> None:
     registered = _register(client)
     old_refresh = client.cookies.get(settings.refresh_cookie_name)
     old_access = registered["access_token"]
     csrf = registered["csrf_token"]
     assert old_refresh
 
-    rotated = client.post(
-        "/api/v1/auth/refresh", headers={"X-CSRF-Token": csrf}
-    )
+    rotated = client.post("/api/v1/auth/refresh", headers={"X-CSRF-Token": csrf})
     assert rotated.status_code == 200, rotated.text
     new_refresh = client.cookies.get(settings.refresh_cookie_name)
     assert new_refresh and new_refresh != old_refresh
 
     # Rotation invalidates the old access token because its session was replaced.
-    assert (
-        client.get("/api/v1/auth/me", headers=_headers(old_access)).status_code
-        == 401
-    )
+    assert client.get("/api/v1/auth/me", headers=_headers(old_access)).status_code == 401
 
     # Replaying an old refresh token revokes the entire family.
-    client.cookies.set(
-        settings.refresh_cookie_name, old_refresh, path="/api/v1/auth"
-    )
+    client.cookies.set(settings.refresh_cookie_name, old_refresh, path="/api/v1/auth")
     reused = client.post(
         "/api/v1/auth/refresh", headers={"X-CSRF-Token": rotated.json()["csrf_token"]}
     )
     assert reused.status_code == 401
 
-    client.cookies.set(
-        settings.refresh_cookie_name, new_refresh, path="/api/v1/auth"
-    )
+    client.cookies.set(settings.refresh_cookie_name, new_refresh, path="/api/v1/auth")
     family_revoked = client.post(
         "/api/v1/auth/refresh", headers={"X-CSRF-Token": rotated.json()["csrf_token"]}
     )
     assert family_revoked.status_code == 401
 
 
-def test_logout_revokes_access_and_refresh_tokens(
-    client: TestClient, settings: Settings
-) -> None:
+def test_logout_revokes_access_and_refresh_tokens(client: TestClient, settings: Settings) -> None:
     registered = _register(client)
     token = registered["access_token"]
     csrf = registered["csrf_token"]
-    assert client.post(
-        "/api/v1/auth/logout",
-        headers={**_headers(token), "X-CSRF-Token": csrf},
-    ).status_code == 200
+    assert (
+        client.post(
+            "/api/v1/auth/logout",
+            headers={**_headers(token), "X-CSRF-Token": csrf},
+        ).status_code
+        == 200
+    )
     assert client.get("/api/v1/auth/me", headers=_headers(token)).status_code == 401
-    assert client.post(
-        "/api/v1/auth/refresh", headers={"X-CSRF-Token": csrf}
-    ).status_code in {401, 403}
+    assert client.post("/api/v1/auth/refresh", headers={"X-CSRF-Token": csrf}).status_code in {
+        401,
+        403,
+    }
 
 
 async def test_disabled_user_and_membership_are_rejected(
@@ -209,9 +198,7 @@ async def test_disabled_user_and_membership_are_rejected(
     org_id, user_id, email, password = await _user_with_role(
         db_session, slug="disabled-principal", role_slug="member"
     )
-    headers = await _session_headers(
-        db_session, settings, user_id=user_id, org_id=org_id
-    )
+    headers = await _session_headers(db_session, settings, user_id=user_id, org_id=org_id)
 
     user = await UserRepository(db_session).get_global(user_id)
     assert user is not None
@@ -219,9 +206,7 @@ async def test_disabled_user_and_membership_are_rejected(
     await db_session.commit()
     assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
     assert (
-        client.post(
-            "/api/v1/auth/login", json={"email": email, "password": password}
-        ).status_code
+        client.post("/api/v1/auth/login", json={"email": email, "password": password}).status_code
         == 401
     )
 
@@ -235,9 +220,7 @@ async def test_disabled_user_and_membership_are_rejected(
     await db_session.commit()
     assert client.get("/api/v1/auth/me", headers=headers).status_code == 403
     assert (
-        client.post(
-            "/api/v1/auth/login", json={"email": email, "password": password}
-        ).status_code
+        client.post("/api/v1/auth/login", json={"email": email, "password": password}).status_code
         == 401
     )
 
@@ -266,9 +249,7 @@ async def test_unauthorized_approval_and_connector_management(
     org_id, user_id, _, _ = await _user_with_role(
         db_session, slug="unauthorized-actions", role_slug="member"
     )
-    headers = await _session_headers(
-        db_session, settings, user_id=user_id, org_id=org_id
-    )
+    headers = await _session_headers(db_session, settings, user_id=user_id, org_id=org_id)
     assert (
         client.post(
             "/api/v1/approvals/not-a-real-approval/decision",
@@ -315,16 +296,11 @@ async def test_organization_switching_is_membership_checked(
     )
     assert switched.status_code == 200, switched.text
     assert switched.json()["organization"]["id"] == other_org.id
+    assert client.get("/api/v1/auth/me", headers=_headers(first["access_token"])).status_code == 401
     assert (
-        client.get(
-            "/api/v1/auth/me", headers=_headers(first["access_token"])
-        ).status_code
-        == 401
-    )
-    assert (
-        client.get(
-            "/api/v1/auth/me", headers=_headers(switched.json()["access_token"])
-        ).json()["organization"]["id"]
+        client.get("/api/v1/auth/me", headers=_headers(switched.json()["access_token"])).json()[
+            "organization"
+        ]["id"]
         == other_org.id
     )
 
@@ -350,9 +326,7 @@ async def test_password_reset_revokes_sessions_and_changes_password(
     )
     assert replay.status_code == 400
     assert (
-        client.get(
-            "/api/v1/auth/me", headers=_headers(registered["access_token"])
-        ).status_code
+        client.get("/api/v1/auth/me", headers=_headers(registered["access_token"])).status_code
         == 401
     )
     assert (

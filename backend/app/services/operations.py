@@ -6,14 +6,16 @@ import csv
 import hashlib
 import io
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import NotFoundError
 from app.models.enums import ActorType, MembershipStatus, NotificationStatus
 from app.models.operations import AuditEvent, Notification
+from app.models.organization import Organization
 from app.repositories.base import utcnow
 from app.repositories.membership import MembershipRepository
 from app.repositories.operations import AuditEventRepository, NotificationRepository
@@ -40,6 +42,8 @@ class AuditService:
         request_id: str | None = None,
         ip_address: str | None = None,
         user_agent: str | None = None,
+        result: str | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> AuditEvent:
         if actor_user_id is not None and organization_id is not None:
             membership = await MembershipRepository(self.session).get_by_org_user(
@@ -47,6 +51,45 @@ class AuditService:
             )
             if membership is None or membership.status != MembershipStatus.ACTIVE:
                 raise NotFoundError("The referenced user was not found.")
+        # MySQL DATETIME stores whole seconds; keep timestamps strictly increasing per
+        # organization so chain order never depends on random UUIDs.
+        if organization_id is not None:
+            # Serialize chain extension per tenant; otherwise concurrent writers can
+            # read the same tail hash and create a fork.
+            await self.session.execute(
+                select(Organization.id).where(Organization.id == organization_id).with_for_update()
+            )
+        occurred_at = utcnow().replace(microsecond=0)
+        latest = (
+            await self.session.execute(
+                select(AuditEvent.occurred_at, AuditEvent.event_hash)
+                .where(AuditEvent.organization_id == organization_id)
+                .order_by(
+                    AuditEvent.occurred_at.desc(),
+                    AuditEvent.created_at.desc(),
+                    AuditEvent.id.desc(),
+                )
+                .limit(1)
+            )
+        ).first()
+        previous = latest.event_hash if latest else None
+        if latest and latest.occurred_at >= occurred_at:
+            occurred_at = latest.occurred_at + timedelta(seconds=1)
+        event_hash = self._hash_event(
+            organization_id=organization_id,
+            action=action,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            actor_user_id=actor_user_id,
+            actor_type=actor_type,
+            before=before,
+            after=after,
+            request_id=request_id,
+            result=result,
+            metadata=metadata or {},
+            occurred_at=occurred_at,
+            previous_hash=previous,
+        )
         return await self.repo.add(
             AuditEvent(
                 organization_id=organization_id,
@@ -60,8 +103,98 @@ class AuditService:
                 request_id=request_id,
                 ip_address=ip_address,
                 user_agent=user_agent,
+                result=result,
+                metadata_json=metadata or {},
+                previous_hash=previous,
+                event_hash=event_hash,
+                occurred_at=occurred_at,
             )
         )
+
+    @staticmethod
+    def _hash_event(
+        *,
+        organization_id: str | None,
+        action: str,
+        entity_type: str,
+        entity_id: str | None,
+        actor_user_id: str | None,
+        actor_type: ActorType,
+        before: dict[str, Any] | None,
+        after: dict[str, Any] | None,
+        request_id: str | None,
+        result: str | None,
+        metadata: dict[str, Any],
+        occurred_at: datetime,
+        previous_hash: str | None,
+    ) -> str:
+        payload = {
+            "organization_id": organization_id,
+            "action": action,
+            "entity_type": entity_type,
+            "entity_id": entity_id,
+            "actor_user_id": actor_user_id,
+            "actor_type": actor_type.value,
+            "before": before,
+            "after": after,
+            "request_id": request_id,
+            "result": result,
+            "metadata": metadata,
+            "occurred_at": occurred_at.isoformat(),
+            "previous_hash": previous_hash,
+        }
+        return hashlib.sha256(
+            json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()
+        ).hexdigest()
+
+    async def verify_chain(
+        self, *, organization_id: str | None, limit: int = 10000
+    ) -> dict[str, Any]:
+        events = list(
+            (
+                await self.session.execute(
+                    select(AuditEvent)
+                    .where(AuditEvent.organization_id == organization_id)
+                    .order_by(AuditEvent.occurred_at, AuditEvent.created_at, AuditEvent.id)
+                    .limit(limit)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        previous = None
+        for index, event in enumerate(events):
+            if event.previous_hash != previous:
+                return {
+                    "valid": False,
+                    "checked": index,
+                    "broken_event_id": event.id,
+                    "reason": "previous_hash_mismatch",
+                }
+            expected = self._hash_event(
+                organization_id=event.organization_id,
+                action=event.action,
+                entity_type=event.entity_type,
+                entity_id=event.entity_id,
+                actor_user_id=event.actor_user_id,
+                actor_type=event.actor_type,
+                before=event.before,
+                after=event.after,
+                request_id=event.request_id,
+                result=event.result,
+                metadata=event.metadata_json or {},
+                occurred_at=event.occurred_at,
+                previous_hash=event.previous_hash,
+            )
+            if expected != event.event_hash:
+                return {
+                    "valid": False,
+                    "checked": index,
+                    "broken_event_id": event.id,
+                    "reason": "event_hash_mismatch",
+                }
+            previous = event.event_hash
+        return {"valid": True, "checked": len(events), "last_hash": previous}
 
     async def list(
         self,

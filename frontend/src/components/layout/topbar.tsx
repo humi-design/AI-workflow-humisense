@@ -45,7 +45,7 @@ export function Topbar({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
 
         <div className="min-w-0 flex-1">
           <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">
-            {organization.name} · {organization.site.split(" · ")[0]}
+            {organization.name} · {organization.slug}
           </p>
           <p className="mt-0.5 truncate font-display text-sm font-semibold tracking-tight">
             {current?.label ?? "Workspace"}

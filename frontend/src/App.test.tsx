@@ -118,7 +118,7 @@ describe("Humisense application shell", () => {
     expect(screen.getByRole("navigation", { name: "Primary navigation" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Unified Inbox/ })).toBeInTheDocument();
     expect(screen.getByText("Today's work")).toBeInTheDocument();
-    expect(screen.getAllByText("Demo data").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Live API").length).toBeGreaterThan(0);
   });
 
   it("navigates from home to the unified inbox", async () => {

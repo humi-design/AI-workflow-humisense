@@ -57,6 +57,7 @@ all registered tables between tests.
 | Connectors | `tests/test_connectors.py` | Registry, encrypted credentials, CSV, webhook HMAC, dedupe, retry, quarantine |
 | Canary adapter | `tests/test_canary_connector.py` | Auth header, tag-data fixture parsing, normalization, credential redaction |
 | 05F completion | `tests/test_05f_completion.py` | Task comments, approval expiry, audit manifest, document lifecycle, REST polling and SSRF, demo seed |
+| Layer 06 platform | `tests/test_layer06_platform.py` | Provider isolation, agent runs, workflows, ML, retention, alerts, telemetry aggregation and audit tamper detection |
 | Operations | `tests/test_tasks.py` | Cron task registry, CLI, unknown task failure |
 | Health/errors/logging | `tests/test_health.py`, `tests/test_errors.py` | Liveness/readiness, request IDs, security headers, error envelope |
 

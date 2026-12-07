@@ -76,9 +76,7 @@ class ConnectorRunRepository(BaseRepository[ConnectorRun]):
         )
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
-    async def last_success(
-        self, *, organization_id: str, connector_id: str
-    ) -> ConnectorRun | None:
+    async def last_success(self, *, organization_id: str, connector_id: str) -> ConnectorRun | None:
         stmt = (
             select(ConnectorRun)
             .where(

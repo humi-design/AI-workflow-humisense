@@ -17,6 +17,7 @@ class ConnectorConfigBase(BaseModel):
     create_work_items: bool = True
     max_attempts: int = Field(default=3, ge=1, le=10)
     retry_backoff_seconds: int = Field(default=60, ge=1, le=86400)
+    timeout_seconds: float = Field(default=20.0, gt=0, le=120)
 
 
 class CsvConnectorConfig(ConnectorConfigBase):
@@ -36,35 +37,48 @@ class CsvConnectorConfig(ConnectorConfigBase):
 class WebhookConnectorConfig(ConnectorConfigBase):
     source: str = Field(default="webhook", min_length=1, max_length=80)
     event_type: str = Field(default="webhook.event", min_length=1, max_length=80)
-    signature_header: str = Field(
-        default="X-Humisense-Signature", min_length=1, max_length=120
-    )
+    signature_header: str = Field(default="X-Humisense-Signature", min_length=1, max_length=120)
     timestamp_header: str | None = Field(default="X-Humisense-Timestamp", max_length=120)
     tolerance_seconds: int = Field(default=300, ge=0, le=86400)
     max_bytes: int = Field(default=1_000_000, ge=1, le=10_000_000)
 
 
 class EmailConnectorConfig(ConnectorConfigBase):
+    provider: str = Field(default="imap", pattern="^(imap|graph|gmail)$")
     mailbox: str = Field(default="INBOX", min_length=1, max_length=160)
     imap_host: str | None = Field(default=None, max_length=255)
     imap_port: int = Field(default=993, ge=1, le=65535)
     use_ssl: bool = True
+    max_messages: int = Field(default=50, ge=1, le=500)
+    max_bytes: int = Field(default=2_000_000, ge=1, le=10_000_000)
+    graph_user: str | None = Field(default=None, max_length=255)
+    gmail_user: str | None = Field(default=None, max_length=255)
+    mark_seen: bool = False
 
 
 class TeamsConnectorConfig(ConnectorConfigBase):
     tenant_id: str | None = Field(default=None, max_length=255)
     team_id: str | None = Field(default=None, max_length=255)
     channel_id: str | None = Field(default=None, max_length=255)
+    webhook_client_state: str | None = Field(default=None, max_length=255)
+    max_messages: int = Field(default=50, ge=1, le=500)
+    max_bytes: int = Field(default=1_000_000, ge=1, le=10_000_000)
 
 
 class SlackConnectorConfig(ConnectorConfigBase):
     workspace_id: str | None = Field(default=None, max_length=255)
     channel_id: str | None = Field(default=None, max_length=255)
+    max_messages: int = Field(default=50, ge=1, le=500)
+    max_bytes: int = Field(default=1_000_000, ge=1, le=10_000_000)
+    signature_tolerance_seconds: int = Field(default=300, ge=0, le=3600)
 
 
 class WhatsAppConnectorConfig(ConnectorConfigBase):
     business_account_id: str | None = Field(default=None, max_length=255)
     phone_number_id: str | None = Field(default=None, max_length=255)
+    verify_token: str | None = Field(default=None, max_length=255)
+    max_bytes: int = Field(default=1_000_000, ge=1, le=10_000_000)
+    api_version: str = Field(default="v21.0", max_length=20)
 
 
 class CanaryConnectorConfig(ConnectorConfigBase):
@@ -79,37 +93,11 @@ class CanaryConnectorConfig(ConnectorConfigBase):
     aggregate_name: str | None = Field(default=None, max_length=80)
     aggregate_interval: str | None = Field(default=None, max_length=40)
     include_quality: bool = True
+    include_bounds: bool = False
     max_size: int = Field(default=5000, ge=1, le=100_000)
-
-
-class ErpConnectorConfig(ConnectorConfigBase):
-    system: str | None = Field(default=None, max_length=80)
-    base_url: str | None = Field(default=None, max_length=255)
-
-
-class CrmConnectorConfig(ConnectorConfigBase):
-    system: str | None = Field(default=None, max_length=80)
-    base_url: str | None = Field(default=None, max_length=255)
-
-
-class CustomConnectorConfig(ConnectorConfigBase):
-    base_url: str | None = Field(default=None, max_length=255)
-    description: str | None = Field(default=None, max_length=500)
-
-
-class OpcUaConnectorConfig(ConnectorConfigBase):
-    endpoint: str | None = Field(default=None, max_length=255)
-    security_policy: str = Field(default="Basic256Sha256", max_length=80)
-
-
-class MqttConnectorConfig(ConnectorConfigBase):
-    broker_url: str | None = Field(default=None, max_length=255)
-    topic: str | None = Field(default=None, max_length=255)
-    client_id: str | None = Field(default=None, max_length=160)
-
-
-class OtherConnectorConfig(ConnectorConfigBase):
-    description: str | None = Field(default=None, max_length=500)
+    max_tags: int = Field(default=5000, ge=1, le=100_000)
+    timeout_seconds: float = Field(default=20.0, gt=0, le=120)
+    token_ttl_seconds: int = Field(default=600, ge=30, le=3600)
 
 
 class RestConnectorConfig(ConnectorConfigBase):
@@ -127,12 +115,57 @@ class RestConnectorConfig(ConnectorConfigBase):
     occurred_at_field: str = Field(default="occurred_at", max_length=80)
     event_type: str = Field(default="rest.record", min_length=1, max_length=80)
     source: str = Field(default="rest", min_length=1, max_length=80)
+    field_map: dict[str, str] = Field(default_factory=dict)
     cursor_param: str | None = Field(default=None, max_length=80)
     cursor_field: str | None = Field(default=None, max_length=80)
     page_size_param: str | None = Field(default=None, max_length=80)
     page_size: int = Field(default=100, ge=1, le=1000)
     max_pages: int = Field(default=1, ge=1, le=20)
     timeout_seconds: float = Field(default=15.0, gt=0, le=120)
+
+
+class ErpConnectorConfig(RestConnectorConfig):
+    system: str = Field(default="generic", max_length=80)
+    entity: str = Field(default="work_orders", max_length=80)
+
+
+class CrmConnectorConfig(RestConnectorConfig):
+    system: str = Field(default="generic", max_length=80)
+    entity: str = Field(default="activities", max_length=80)
+
+
+class CustomConnectorConfig(RestConnectorConfig):
+    description: str | None = Field(default=None, max_length=500)
+
+
+class OpcUaConnectorConfig(ConnectorConfigBase):
+    endpoint: str | None = Field(default=None, max_length=255)
+    security_policy: str = Field(default="Basic256Sha256", max_length=80)
+    security_mode: str = Field(default="SignAndEncrypt", pattern="^(None|Sign|SignAndEncrypt)$")
+    certificate_path: str | None = Field(default=None, max_length=500)
+    private_key_path: str | None = Field(default=None, max_length=500)
+    server_certificate_path: str | None = Field(default=None, max_length=500)
+    node_ids: list[str] = Field(default_factory=list, max_length=500)
+    namespace_uri: str | None = Field(default=None, max_length=255)
+    timeout_seconds: float = Field(default=10.0, gt=0, le=120)
+    max_nodes: int = Field(default=200, ge=1, le=1000)
+
+
+class MqttConnectorConfig(ConnectorConfigBase):
+    broker_url: str | None = Field(default=None, max_length=255)
+    topic: str | None = Field(default=None, max_length=255)
+    client_id: str | None = Field(default=None, max_length=160)
+    qos: int = Field(default=1, ge=0, le=2)
+    use_tls: bool = True
+    ca_cert_path: str | None = Field(default=None, max_length=500)
+    allow_wildcards: bool = False
+    max_messages: int = Field(default=100, ge=1, le=1000)
+    max_seconds: float = Field(default=5.0, gt=0, le=60)
+    max_payload_bytes: int = Field(default=1_000_000, ge=1, le=10_000_000)
+
+
+class OtherConnectorConfig(ConnectorConfigBase):
+    description: str | None = Field(default=None, max_length=500)
 
 
 PreparedConfig = (

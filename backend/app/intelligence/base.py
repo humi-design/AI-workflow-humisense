@@ -20,7 +20,5 @@ class IntelligenceEngine(ABC):
     name: str
 
     @abstractmethod
-    async def analyze(
-        self, *, organization_id: str, context: dict[str, Any]
-    ) -> list[Insight]:
+    async def analyze(self, *, organization_id: str, context: dict[str, Any]) -> list[Insight]:
         """Produce insights for one organization from the supplied context."""

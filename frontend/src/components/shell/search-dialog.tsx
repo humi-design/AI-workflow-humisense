@@ -1,16 +1,25 @@
+import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { Dialog } from "@/components/shell/dialog";
-import { demoWorkItems } from "@/lib/demo-data";
+import { fetchWorkItems, mapWorkItem } from "@/lib/api/domain";
+import { getAccessToken } from "@/lib/api/session";
 import { NAV_ITEMS } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [query, setQuery] = useState("");
   const navigate = useNavigate();
+  const token = getAccessToken();
   const normalized = query.trim().toLowerCase();
+  const workItemsQuery = useQuery({
+    queryKey: ["search-work-items", token],
+    queryFn: fetchWorkItems,
+    enabled: Boolean(token),
+    retry: false,
+  });
 
   const pages = useMemo(
     () =>
@@ -24,7 +33,8 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   );
   const work = useMemo(
     () =>
-      demoWorkItems
+      (workItemsQuery.data ?? [])
+        .map(mapWorkItem)
         .filter(
           (item) =>
             !normalized ||
@@ -33,7 +43,7 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
             item.category.toLowerCase().includes(normalized),
         )
         .slice(0, 5),
-    [normalized],
+    [normalized, workItemsQuery.data],
   );
 
   const go = (href: string) => {

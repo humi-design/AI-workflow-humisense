@@ -6,7 +6,9 @@ credential. No bearer token or tenant header is accepted here.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request, status
+import json
+
+from fastapi import APIRouter, Request, Response, status
 
 from app.api.deps import ConnectorRegistryDep, DbSessionDep, SettingsDep
 from app.core.errors import (
@@ -21,6 +23,38 @@ from app.services.connectors import ConnectorService
 from app.services.ingestion import ConnectorIngestionService
 
 router = APIRouter(tags=["webhooks"])
+
+
+@router.get(
+    "/webhooks/{webhook_key}",
+    summary="Complete a connector webhook verification challenge",
+    include_in_schema=False,
+)
+async def verify_webhook(
+    webhook_key: str,
+    request: Request,
+    session: DbSessionDep,
+    settings: SettingsDep,
+    registry: ConnectorRegistryDep,
+) -> Response:
+    service = ConnectorService(session, settings=settings, registry=registry)
+    connector = await service.get_by_webhook_key(webhook_key)
+    if connector.status is not ConnectorStatus.ACTIVE:
+        raise NotFoundError("The webhook endpoint was not found.")
+    definition = service.definition_for(connector)
+    if not definition.operational or not definition.supports_webhook:
+        raise NotFoundError("The webhook endpoint was not found.")
+    context = service.build_context(connector)
+    verification = definition.webhook_verification(
+        context,
+        query=dict(request.query_params),
+        payload=None,
+        headers=request.headers,
+    )
+    if verification is None:
+        raise NotFoundError("The webhook endpoint was not found.")
+    status_code, content, media_type = verification
+    return Response(content=content, media_type=media_type, status_code=status_code)
 
 
 @router.post(
@@ -47,7 +81,8 @@ async def receive_webhook(
     content_type = request.headers.get("content-type", "")
     if not (
         content_type.startswith("application/json")
-        or content_type.startswith("application/") and "+json" in content_type
+        or content_type.startswith("application/")
+        and "+json" in content_type
     ):
         raise UnsupportedMediaTypeError("Webhook payloads must be JSON.")
 
@@ -57,7 +92,21 @@ async def receive_webhook(
         raise PayloadTooLargeError(
             f"The webhook payload exceeds the {config.max_bytes} byte connector limit."
         )
+    try:
+        parsed = json.loads(body) if body else None
+    except json.JSONDecodeError:
+        parsed = None
     context = service.build_context(connector)
+    verification = definition.webhook_verification(
+        context,
+        query=dict(request.query_params),
+        payload=parsed if isinstance(parsed, dict) else None,
+        headers=request.headers,
+        raw_body=body,
+    )
+    if verification is not None:
+        status_code, content, media_type = verification
+        return Response(content=content, media_type=media_type, status_code=status_code)
     records = await definition.receive(context, body, request.headers)
     result = await ConnectorIngestionService(
         session, settings=settings, registry=registry

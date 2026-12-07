@@ -151,14 +151,10 @@ class ConnectorService:
     async def list_connectors(
         self, *, organization_id: str, limit: int = 50, offset: int = 0
     ) -> list[Connector]:
-        return await self.repo.list(
-            organization_id=organization_id, limit=limit, offset=offset
-        )
+        return await self.repo.list(organization_id=organization_id, limit=limit, offset=offset)
 
     async def get_connector(self, *, organization_id: str, connector_id: str) -> Connector:
-        connector = await self.repo.get(
-            organization_id=organization_id, entity_id=connector_id
-        )
+        connector = await self.repo.get(organization_id=organization_id, entity_id=connector_id)
         if connector is None:
             raise NotFoundError("The connector was not found.")
         return connector
@@ -313,11 +309,10 @@ class ConnectorService:
             credentials=credentials,
             correlation_id=correlation_id,
             allow_private_networks=self.settings.connector_allow_private_networks,
+            allow_insecure_http=self.settings.connector_allow_insecure_http,
         )
 
-    async def health(
-        self, *, organization_id: str, connector_id: str
-    ) -> ConnectorHealthRead:
+    async def health(self, *, organization_id: str, connector_id: str) -> ConnectorHealthRead:
         from app.services.ingestion import ConnectorIngestionService
 
         connector = await self.get_connector(
@@ -327,12 +322,9 @@ class ConnectorService:
             self.session, settings=self.settings, registry=self.registry
         ).health(connector=connector)
 
-    async def record_connector_error(
-        self, *, connector: Connector, message: str
-    ) -> None:
+    async def record_connector_error(self, *, connector: Connector, message: str) -> None:
         connector.status = ConnectorStatus.ERROR
         connector.last_error = message[:2000]
         connector.last_error_at = utcnow()
         connector.consecutive_failures += 1
         await self.session.flush()
-

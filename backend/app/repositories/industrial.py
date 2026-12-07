@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.models.enums import AnomalyStatus, RecommendationStatus
 from app.models.industrial import (
@@ -21,9 +21,7 @@ from app.repositories.base import BaseRepository
 class ProductionLineRepository(BaseRepository[ProductionLine]):
     model = ProductionLine
 
-    async def get_by_code(
-        self, *, organization_id: str, code: str
-    ) -> ProductionLine | None:
+    async def get_by_code(self, *, organization_id: str, code: str) -> ProductionLine | None:
         stmt = select(ProductionLine).where(
             self._tenant_clause(organization_id),
             ProductionLine.code == code,
@@ -58,9 +56,7 @@ class MachineRepository(BaseRepository[Machine]):
 class IndustrialTagRepository(BaseRepository[IndustrialTag]):
     model = IndustrialTag
 
-    async def get_by_key(
-        self, *, organization_id: str, tag_key: str
-    ) -> IndustrialTag | None:
+    async def get_by_key(self, *, organization_id: str, tag_key: str) -> IndustrialTag | None:
         stmt = select(IndustrialTag).where(
             self._tenant_clause(organization_id),
             IndustrialTag.tag_key == tag_key,
@@ -110,6 +106,36 @@ class SensorReadingRepository(BaseRepository[SensorReading]):
             .offset(offset)
         )
         return list((await self._session.execute(stmt)).scalars().all())
+
+    async def aggregate_for_tag(
+        self,
+        *,
+        organization_id: str,
+        tag_id: str,
+        start: datetime,
+        end: datetime,
+        bucket_seconds: int,
+    ) -> list[tuple[int, int, float | None, float | None, float | None]]:
+        bucket = func.floor(func.unix_timestamp(SensorReading.recorded_at) / bucket_seconds)
+        stmt = (
+            select(
+                bucket.label("bucket"),
+                func.count(SensorReading.id),
+                func.avg(SensorReading.value_float),
+                func.min(SensorReading.value_float),
+                func.max(SensorReading.value_float),
+            )
+            .where(
+                self._tenant_clause(organization_id),
+                SensorReading.tag_id == tag_id,
+                SensorReading.recorded_at >= start,
+                SensorReading.recorded_at <= end,
+                SensorReading.value_float.is_not(None),
+            )
+            .group_by(bucket)
+            .order_by(bucket)
+        )
+        return [tuple(row) for row in (await self._session.execute(stmt)).all()]
 
 
 class AnomalyRepository(BaseRepository[Anomaly]):

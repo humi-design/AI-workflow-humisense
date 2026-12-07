@@ -113,9 +113,7 @@ class UserRoleRepository:
         self._session = session
 
     async def assign(self, *, organization_id: str, user_id: str, role_id: str) -> UserRole:
-        assignment = UserRole(
-            organization_id=organization_id, user_id=user_id, role_id=role_id
-        )
+        assignment = UserRole(organization_id=organization_id, user_id=user_id, role_id=role_id)
         self._session.add(assignment)
         try:
             await self._session.flush()

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { StatusIndicator, statusToneFor, type StatusTone } from "@/components/shell/status-indicator";
 import { Badge } from "@/components/ui/badge";
-import type { WorkItemPriority } from "@/lib/demo-data";
+import type { WorkItemPriority } from "@/lib/domain-types";
 import { cn } from "@/lib/utils";
 
 export function SectionHeading({

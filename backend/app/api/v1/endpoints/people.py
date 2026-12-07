@@ -33,9 +33,7 @@ async def create_department(
     return DepartmentRead.model_validate(department)
 
 
-@router.get(
-    "/departments", response_model=list[DepartmentRead], summary="List departments"
-)
+@router.get("/departments", response_model=list[DepartmentRead], summary="List departments")
 async def list_departments(
     principal: PrincipalDep,
     session: DbSessionDep,
@@ -133,9 +131,7 @@ async def list_employees(
     return [EmployeeRead.model_validate(item) for item in employees]
 
 
-@router.get(
-    "/employees/{employee_id}", response_model=EmployeeRead, summary="Get an employee"
-)
+@router.get("/employees/{employee_id}", response_model=EmployeeRead, summary="Get an employee")
 async def get_employee(
     employee_id: str, principal: PrincipalDep, session: DbSessionDep
 ) -> EmployeeRead:

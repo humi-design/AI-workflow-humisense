@@ -19,7 +19,7 @@ import {
 import { SourceBadge, SourceNote } from "@/components/shell/source-badge";
 import { StatusIndicator } from "@/components/shell/status-indicator";
 import { Button } from "@/components/ui/button";
-import type { Approval, WorkItem, WorkItemPriority } from "@/lib/demo-data";
+import type { Approval, WorkItem, WorkItemPriority } from "@/lib/domain-types";
 import {
   useApprovals,
   useCreateWorkItem,
@@ -368,8 +368,7 @@ export function InboxPage() {
     setSearchParams(next, { replace: true });
   };
 
-  const sourceForBadge =
-    workItems.source === "demo-fallback" ? "demo-fallback" : workItems.source;
+  const sourceForBadge = workItems.source;
 
   return (
     <div className="space-y-6">
@@ -414,9 +413,9 @@ export function InboxPage() {
         </div>
       ) : null}
 
-      {workItems.source === "demo-fallback" ? (
+      {workItems.error ? (
         <div className="border border-destructive/25 bg-destructive/5 px-4 py-3 text-xs leading-5 text-destructive">
-          The live work-item API did not respond. Showing the demo queue. {workItems.error}
+          The live work-item API did not respond. {workItems.error}
         </div>
       ) : null}
 
@@ -449,7 +448,7 @@ export function InboxPage() {
               setSearchParams(next);
             }}
             isLoading={workItems.isLoading}
-            error={workItems.source === "demo-fallback" ? null : workItems.error}
+            error={workItems.error}
             onRetry={workItems.refetch}
             emptyTitle="No work matches these filters"
             emptyDescription="Clear the filters or capture a new signal to get started."

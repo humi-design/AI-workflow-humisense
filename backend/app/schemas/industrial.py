@@ -136,6 +136,14 @@ class SensorReadingRead(APIModel):
     created_at: datetime
 
 
+class SensorAggregateRead(APIModel):
+    bucket_start: datetime
+    count: int
+    avg_value: float | None = None
+    min_value: float | None = None
+    max_value: float | None = None
+
+
 class AnomalyCreate(APIModel):
     anomaly_type: str = Field(min_length=1, max_length=80)
     severity: AnomalySeverity = AnomalySeverity.MEDIUM

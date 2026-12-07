@@ -89,7 +89,7 @@ export function NotificationPanel({ open, onClose }: { open: boolean; onClose: (
 
       {notificationsQuery.error ? (
         <div className="border-b bg-destructive/5 px-4 py-3 text-xs leading-5 text-destructive">
-          Live notifications are unavailable. Showing the demo queue. {notificationsQuery.error}
+          Live notifications are unavailable. {notificationsQuery.error}
         </div>
       ) : null}
 

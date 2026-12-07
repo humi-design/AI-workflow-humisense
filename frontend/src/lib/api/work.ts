@@ -128,6 +128,20 @@ export async function fetchAuditEvents(params?: {
   });
 }
 
+export interface AuditVerification {
+  valid: boolean;
+  checked: number;
+  last_hash?: string | null;
+  broken_event_id?: string;
+  reason?: string;
+}
+
+export async function verifyAuditChain(): Promise<AuditVerification> {
+  return apiFetch<AuditVerification>("/audit-events/verify", {
+    headers: getAuthHeaders(),
+  });
+}
+
 export async function downloadAuditExport(format: "csv" | "json"): Promise<void> {
   const base = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
   const token = (await import("./session")).getAccessToken();

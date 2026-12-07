@@ -43,9 +43,7 @@ from app.services.ingestion import ConnectorIngestionService
 from app.services.permissions import ensure_default_roles
 
 
-async def _headers(
-    db_session: AsyncSession, settings: Settings, user_id: str, org_id: str
-):
+async def _headers(db_session: AsyncSession, settings: Settings, user_id: str, org_id: str):
     session = AuthSession(
         user_id=user_id,
         organization_id=org_id,
@@ -89,7 +87,7 @@ def test_registry_exposes_operational_and_prepared_connectors() -> None:
     registry = build_connector_registry()
     assert registry.require("csv").operational is True
     assert registry.require("webhook").operational is True
-    assert registry.require("email").operational is False
+    assert registry.require("email").operational is True
     assert registry.require("email").supports_polling is True
     assert "whatsapp_business" in registry.keys()
     assert registry.require("canary").operational is True
@@ -198,8 +196,7 @@ async def test_csv_upload_deduplicates_and_creates_work_items(
     other_org, other_user = await _seed(db_session, "csv-other")
     other_headers = await _headers(db_session, settings, other_user.id, other_org.id)
     assert (
-        client.get(f"/api/v1/connectors/{connector_id}", headers=other_headers).status_code
-        == 404
+        client.get(f"/api/v1/connectors/{connector_id}", headers=other_headers).status_code == 404
     )
     assert (
         client.post(
@@ -361,9 +358,7 @@ class _FlakyConnector(ConnectorDefinition):
         raise RuntimeError("upstream timeout")
 
 
-async def test_retry_backoff_then_quarantine(
-    db_session: AsyncSession, settings: Settings
-) -> None:
+async def test_retry_backoff_then_quarantine(db_session: AsyncSession, settings: Settings) -> None:
     org, _ = await _seed(db_session, "retry-org")
     registry = ConnectorRegistry()
     registry.register(_FlakyConnector())
@@ -407,7 +402,7 @@ async def test_retry_backoff_then_quarantine(
     assert quarantines[0].status is ConnectorQuarantineStatus.OPEN
 
 
-async def test_prepared_connector_connect_returns_not_implemented(
+async def test_connector_connect_requires_valid_configuration(
     client: TestClient, settings: Settings, db_session: AsyncSession
 ) -> None:
     org, user = await _seed(db_session, "prepared-org")
@@ -419,11 +414,11 @@ async def test_prepared_connector_connect_returns_not_implemented(
     )
     connector_id = created.json()["id"]
     connected = client.post(f"/api/v1/connectors/{connector_id}/connect", headers=headers)
-    assert connected.status_code == 501
+    assert connected.status_code == 400
     health = client.get(f"/api/v1/connectors/{connector_id}/health", headers=headers)
     assert health.status_code == 200
-    assert health.json()["status"] == "not_configured"
-    assert health.json()["operational"] is False
+    assert health.json()["status"] == "inactive"
+    assert health.json()["operational"] is True
 
 
 async def test_csv_config_and_media_validation(

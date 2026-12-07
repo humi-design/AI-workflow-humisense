@@ -55,9 +55,7 @@ async def _seed(db_session: AsyncSession, slug: str = "api-alpha"):
     )
     roles = await ensure_default_roles(db_session, organization_id=org.id)
     assignments = UserRoleRepository(db_session)
-    await assignments.assign(
-        organization_id=org.id, user_id=user.id, role_id=roles["owner"].id
-    )
+    await assignments.assign(organization_id=org.id, user_id=user.id, role_id=roles["owner"].id)
     await assignments.assign(
         organization_id=org.id, user_id=approver.id, role_id=roles["approver"].id
     )
@@ -159,9 +157,7 @@ async def test_work_item_crud_and_cross_tenant_isolation(
     )
     assert duplicate.status_code == 409
 
-    cross_tenant = client.get(
-        f"/api/v1/work-items/{work_item['id']}", headers=headers_b
-    )
+    cross_tenant = client.get(f"/api/v1/work-items/{work_item['id']}", headers=headers_b)
     assert cross_tenant.status_code == 404
 
     listed_a = client.get("/api/v1/work-items", headers=headers_a)
@@ -183,9 +179,7 @@ async def test_work_item_crud_and_cross_tenant_isolation(
 
     deleted = client.delete(f"/api/v1/work-items/{work_item['id']}", headers=headers_a)
     assert deleted.status_code == 204
-    assert client.get(
-        f"/api/v1/work-items/{work_item['id']}", headers=headers_a
-    ).status_code == 404
+    assert client.get(f"/api/v1/work-items/{work_item['id']}", headers=headers_a).status_code == 404
 
 
 async def test_task_lifecycle_and_ai_execution_api(
@@ -344,9 +338,7 @@ async def test_source_event_api_is_idempotent_and_creates_work_item(
     assert work_item.status_code == 201, work_item.text
     assert work_item.json()["source_event_id"] == first.json()["id"]
 
-    refreshed = client.get(
-        f"/api/v1/source-events/{first.json()['id']}", headers=headers
-    )
+    refreshed = client.get(f"/api/v1/source-events/{first.json()['id']}", headers=headers)
     assert refreshed.json()["processed_at"] is not None
 
 
@@ -372,9 +364,7 @@ async def test_conversation_api_appends_ordered_messages(
         )
         assert response.status_code == 201, response.text
 
-    messages = client.get(
-        f"/api/v1/conversations/{conversation_id}/messages", headers=headers
-    )
+    messages = client.get(f"/api/v1/conversations/{conversation_id}/messages", headers=headers)
     assert messages.status_code == 200
     assert [item["sequence"] for item in messages.json()] == [1, 2]
 
@@ -440,9 +430,7 @@ async def test_industrial_api_records_asset_telemetry_and_anomaly(
     assert anomaly.status_code == 201, anomaly.text
     assert anomaly.json()["status"] == "open"
 
-    listed = client.get(
-        f"/api/v1/industrial-tags/{tag.json()['id']}/readings", headers=headers
-    )
+    listed = client.get(f"/api/v1/industrial-tags/{tag.json()['id']}/readings", headers=headers)
     assert listed.status_code == 200
     assert [item["id"] for item in listed.json()] == [reading.json()["id"]]
 
@@ -522,34 +510,40 @@ async def test_admin_routes_require_permissions(
     )
     await db_session.commit()
     plain = await _headers(db_session, settings, plain_user.id, org.id)
-    admin = await _headers(
-        db_session, settings, admin_user.id, org.id, role_slug="admin"
-    )
+    admin = await _headers(db_session, settings, admin_user.id, org.id, role_slug="admin")
     superadmin = await _headers(
         db_session, settings, superadmin_user.id, org.id, role_slug="superadmin"
     )
 
-    assert client.post(
-        "/api/v1/roles", headers=plain, json={"name": "Ops", "slug": "ops"}
-    ).status_code == 403
-    assert client.post(
-        "/api/v1/roles", headers=admin, json={"name": "Ops", "slug": "ops"}
-    ).status_code == 201
-    assert client.post(
-        "/api/v1/roles",
-        headers=admin,
-        json={
-            "name": "Bad",
-            "slug": "bad",
-            "permission_codes": ["admin.access"],
-        },
-    ).status_code == 403
+    assert (
+        client.post("/api/v1/roles", headers=plain, json={"name": "Ops", "slug": "ops"}).status_code
+        == 403
+    )
+    assert (
+        client.post("/api/v1/roles", headers=admin, json={"name": "Ops", "slug": "ops"}).status_code
+        == 201
+    )
+    assert (
+        client.post(
+            "/api/v1/roles",
+            headers=admin,
+            json={
+                "name": "Bad",
+                "slug": "bad",
+                "permission_codes": ["admin.access"],
+            },
+        ).status_code
+        == 403
+    )
     roles = await ensure_default_roles(db_session, organization_id=org.id)
-    assert client.post(
-        f"/api/v1/users/{admin_user.id}/roles",
-        headers=admin,
-        json={"role_id": roles["owner"].id},
-    ).status_code == 403
+    assert (
+        client.post(
+            f"/api/v1/users/{admin_user.id}/roles",
+            headers=admin,
+            json={"role_id": roles["owner"].id},
+        ).status_code
+        == 403
+    )
     owner = await _headers(db_session, settings, user.id, org.id)
     privileged_role = client.post(
         "/api/v1/roles",
@@ -561,16 +555,22 @@ async def test_admin_routes_require_permissions(
         },
     )
     assert privileged_role.status_code == 201, privileged_role.text
-    assert client.post(
-        f"/api/v1/users/{admin_user.id}/roles",
-        headers=admin,
-        json={"role_id": privileged_role.json()["id"]},
-    ).status_code == 403
-    assert client.post(
-        "/api/v1/permissions",
-        headers=admin,
-        json={"code": "plant.read", "name": "Read plant"},
-    ).status_code == 403
+    assert (
+        client.post(
+            f"/api/v1/users/{admin_user.id}/roles",
+            headers=admin,
+            json={"role_id": privileged_role.json()["id"]},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/v1/permissions",
+            headers=admin,
+            json={"code": "plant.read", "name": "Read plant"},
+        ).status_code
+        == 403
+    )
     created = client.post(
         "/api/v1/permissions",
         headers=superadmin,

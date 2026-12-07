@@ -54,9 +54,7 @@ class ConversationService:
         await require_user(
             self.session, organization_id=organization_id, user_id=created_by_user_id
         )
-        await require_task(
-            self.session, organization_id=organization_id, task_id=payload.task_id
-        )
+        await require_task(self.session, organization_id=organization_id, task_id=payload.task_id)
         await require_employee(
             self.session,
             organization_id=organization_id,
@@ -73,13 +71,9 @@ class ConversationService:
     async def list(
         self, *, organization_id: str, limit: int = 50, offset: int = 0
     ) -> list[Conversation]:
-        return await self.repo.list(
-            organization_id=organization_id, limit=limit, offset=offset
-        )
+        return await self.repo.list(organization_id=organization_id, limit=limit, offset=offset)
 
-    async def get_or_404(
-        self, *, organization_id: str, conversation_id: str
-    ) -> Conversation:
+    async def get_or_404(self, *, organization_id: str, conversation_id: str) -> Conversation:
         conversation = await self.repo.get(
             organization_id=organization_id, entity_id=conversation_id
         )
@@ -98,9 +92,7 @@ class ConversationService:
         conversation = await self.get_or_404(
             organization_id=organization_id, conversation_id=conversation_id
         )
-        await require_user(
-            self.session, organization_id=organization_id, user_id=sender_user_id
-        )
+        await require_user(self.session, organization_id=organization_id, user_id=sender_user_id)
         sequence = await self.messages.next_sequence(
             organization_id=organization_id, conversation_id=conversation_id
         )
@@ -120,12 +112,8 @@ class ConversationService:
         await self.session.flush()
         return message
 
-    async def list_messages(
-        self, *, organization_id: str, conversation_id: str
-    ) -> list[Message]:
-        await self.get_or_404(
-            organization_id=organization_id, conversation_id=conversation_id
-        )
+    async def list_messages(self, *, organization_id: str, conversation_id: str) -> list[Message]:
+        await self.get_or_404(organization_id=organization_id, conversation_id=conversation_id)
         return await self.messages.list_for_conversation(
             organization_id=organization_id, conversation_id=conversation_id
         )
@@ -186,9 +174,7 @@ def _extract_text(data: bytes, mime: str) -> tuple[str | None, str]:
 
 
 class DocumentService:
-    def __init__(
-        self, session: AsyncSession, *, settings: Settings | None = None
-    ) -> None:
+    def __init__(self, session: AsyncSession, *, settings: Settings | None = None) -> None:
         self.session = session
         self.settings = settings or get_settings()
         self.repo = DocumentRepository(session)
@@ -252,9 +238,7 @@ class DocumentService:
         await require_work_item(
             self.session, organization_id=organization_id, work_item_id=work_item_id
         )
-        await require_task(
-            self.session, organization_id=organization_id, task_id=task_id
-        )
+        await require_task(self.session, organization_id=organization_id, task_id=task_id)
         document_id = str(uuid.uuid4())
         checksum = hashlib.sha256(data).hexdigest()
         storage_key = self._write(
@@ -310,9 +294,7 @@ class DocumentService:
         content_type: str | None,
         uploaded_by_user_id: str,
     ) -> Document:
-        document = await self.get_or_404(
-            organization_id=organization_id, document_id=document_id
-        )
+        document = await self.get_or_404(organization_id=organization_id, document_id=document_id)
         mime, extension = _validate_upload(data, filename, content_type, self.settings)
         metadata = dict(document.metadata_json or {})
         versions = list(metadata.get("versions") or [])
@@ -400,17 +382,13 @@ class DocumentService:
         document_id: str,
         payload: DocumentUpdate,
     ) -> Document:
-        document = await self.get_or_404(
-            organization_id=organization_id, document_id=document_id
-        )
+        document = await self.get_or_404(organization_id=organization_id, document_id=document_id)
         await require_work_item(
             self.session,
             organization_id=organization_id,
             work_item_id=payload.work_item_id,
         )
-        await require_task(
-            self.session, organization_id=organization_id, task_id=payload.task_id
-        )
+        await require_task(self.session, organization_id=organization_id, task_id=payload.task_id)
         values = payload.model_dump(exclude_unset=True)
         if "metadata_json" in values and values["metadata_json"] is not None:
             values["metadata_json"] = {
@@ -420,22 +398,16 @@ class DocumentService:
         return await self.repo.update(document, values)
 
     async def delete(self, *, organization_id: str, document_id: str) -> None:
-        document = await self.get_or_404(
-            organization_id=organization_id, document_id=document_id
-        )
+        document = await self.get_or_404(organization_id=organization_id, document_id=document_id)
         await self.repo.soft_delete(document)
 
-    async def create(
-        self, *, organization_id: str, payload: DocumentCreate
-    ) -> Document:
+    async def create(self, *, organization_id: str, payload: DocumentCreate) -> Document:
         await require_work_item(
             self.session,
             organization_id=organization_id,
             work_item_id=payload.work_item_id,
         )
-        await require_task(
-            self.session, organization_id=organization_id, task_id=payload.task_id
-        )
+        await require_task(self.session, organization_id=organization_id, task_id=payload.task_id)
         return await self.repo.add(
             Document(organization_id=organization_id, **payload.model_dump())
         )
@@ -460,9 +432,7 @@ class DocumentService:
         )
 
     async def get_or_404(self, *, organization_id: str, document_id: str) -> Document:
-        document = await self.repo.get(
-            organization_id=organization_id, entity_id=document_id
-        )
+        document = await self.repo.get(organization_id=organization_id, entity_id=document_id)
         if document is None:
             raise NotFoundError("The document was not found.")
         return document
@@ -486,9 +456,7 @@ class KnowledgeService:
             organization_id=organization_id,
             work_item_id=payload.work_item_id,
         )
-        await require_task(
-            self.session, organization_id=organization_id, task_id=payload.task_id
-        )
+        await require_task(self.session, organization_id=organization_id, task_id=payload.task_id)
         return await self.repo.add(
             KnowledgeRecord(organization_id=organization_id, **payload.model_dump())
         )
@@ -521,9 +489,7 @@ class KnowledgeService:
         record_id: str,
         payload: KnowledgeRecordUpdate,
     ) -> KnowledgeRecord:
-        record = await self.get_or_404(
-            organization_id=organization_id, record_id=record_id
-        )
+        record = await self.get_or_404(organization_id=organization_id, record_id=record_id)
         await require_document(
             self.session,
             organization_id=organization_id,
@@ -534,26 +500,18 @@ class KnowledgeService:
             organization_id=organization_id,
             work_item_id=payload.work_item_id,
         )
-        await require_task(
-            self.session, organization_id=organization_id, task_id=payload.task_id
-        )
+        await require_task(self.session, organization_id=organization_id, task_id=payload.task_id)
         values = payload.model_dump(exclude_unset=True)
         if values.get("content") is not None or values.get("title") is not None:
             values["version"] = record.version + 1
         return await self.repo.update(record, values)
 
     async def delete(self, *, organization_id: str, record_id: str) -> None:
-        record = await self.get_or_404(
-            organization_id=organization_id, record_id=record_id
-        )
+        record = await self.get_or_404(organization_id=organization_id, record_id=record_id)
         await self.repo.soft_delete(record)
 
-    async def get_or_404(
-        self, *, organization_id: str, record_id: str
-    ) -> KnowledgeRecord:
-        record = await self.repo.get(
-            organization_id=organization_id, entity_id=record_id
-        )
+    async def get_or_404(self, *, organization_id: str, record_id: str) -> KnowledgeRecord:
+        record = await self.repo.get(organization_id=organization_id, entity_id=record_id)
         if record is None:
             raise NotFoundError("The knowledge record was not found.")
         return record

@@ -41,9 +41,7 @@ class IdentityService:
     async def list_permissions(self) -> list[Permission]:
         return await self.permissions.list_all()
 
-    async def _actor_role_slugs(
-        self, *, organization_id: str, actor_user_id: str
-    ) -> set[str]:
+    async def _actor_role_slugs(self, *, organization_id: str, actor_user_id: str) -> set[str]:
         roles = await self.assignments.list_roles_for_user(
             organization_id=organization_id, user_id=actor_user_id
         )
@@ -63,8 +61,7 @@ class IdentityService:
             organization_id=organization_id, user_id=actor_user_id
         )
         role_permissions = {
-            permission.code
-            for permission in await self.roles.list_permissions(role_id=role.id)
+            permission.code for permission in await self.roles.list_permissions(role_id=role.id)
         }
         if not role_permissions.issubset(actor_permissions):
             raise ForbiddenError("You cannot grant permissions you do not hold.")
@@ -77,9 +74,7 @@ class IdentityService:
         actor_user_id: str,
         actor_permissions: set[str] | frozenset[str] = frozenset(),
     ) -> Role:
-        existing = await self.roles.get_by_slug(
-            organization_id=organization_id, slug=payload.slug
-        )
+        existing = await self.roles.get_by_slug(organization_id=organization_id, slug=payload.slug)
         if existing is not None:
             raise ConflictError("A role with this slug already exists.")
         if not set(payload.permission_codes).issubset(actor_permissions):
@@ -151,9 +146,7 @@ class IdentityService:
         )
         return assignment
 
-    async def list_user_roles(
-        self, *, organization_id: str, user_id: str
-    ) -> list[Role]:
+    async def list_user_roles(self, *, organization_id: str, user_id: str) -> list[Role]:
         await require_user(self.session, organization_id=organization_id, user_id=user_id)
         return await self.assignments.list_roles_for_user(
             organization_id=organization_id, user_id=user_id

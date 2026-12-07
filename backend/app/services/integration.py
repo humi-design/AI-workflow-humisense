@@ -34,9 +34,7 @@ class IntegrationService:
         registry: ConnectorRegistry | None = None,
     ) -> None:
         self.session = session
-        self.connector_service = ConnectorService(
-            session, settings=settings, registry=registry
-        )
+        self.connector_service = ConnectorService(session, settings=settings, registry=registry)
         self.connectors = ConnectorRepository(session)
         self.accounts = ConnectedAccountRepository(session)
         self.events = SourceEventRepository(session)
@@ -69,17 +67,13 @@ class IntegrationService:
             organization_id=organization_id,
             connector_id=payload.connector_id,
         )
-        return await self.accounts.create(
-            organization_id=organization_id, **payload.model_dump()
-        )
+        return await self.accounts.create(organization_id=organization_id, **payload.model_dump())
 
     async def list_accounts(
         self, *, organization_id: str, connector_id: str | None = None
     ) -> list[ConnectedAccount]:
         if connector_id is not None:
-            await self.get_connector(
-                organization_id=organization_id, connector_id=connector_id
-            )
+            await self.get_connector(organization_id=organization_id, connector_id=connector_id)
             return await self.accounts.list_for_connector(
                 organization_id=organization_id, connector_id=connector_id
             )
@@ -106,9 +100,7 @@ class IntegrationService:
             organization_id=organization_id,
             account_id=payload.connected_account_id,
         )
-        return await self.events.create(
-            organization_id=organization_id, **payload.model_dump()
-        )
+        return await self.events.create(organization_id=organization_id, **payload.model_dump())
 
     async def list_events(
         self,

@@ -19,6 +19,11 @@ WORK_WRITE = "work.write"
 APPROVAL_DECIDE = "approval.decide"
 INDUSTRIAL_READ = "industrial.read"
 INDUSTRIAL_WRITE = "industrial.write"
+AI_READ = "ai.read"
+AI_MANAGE = "ai.manage"
+ML_READ = "ml.read"
+ML_MANAGE = "ml.manage"
+OPERATIONS_MANAGE = "operations.manage"
 AUDIT_READ = "audit.read"
 ADMIN_ACCESS = "admin.access"
 
@@ -35,6 +40,11 @@ DEFAULT_PERMISSIONS: dict[str, tuple[str, str]] = {
     APPROVAL_DECIDE: ("Decide approvals", "work"),
     INDUSTRIAL_READ: ("Read industrial data", "industrial"),
     INDUSTRIAL_WRITE: ("Write industrial data", "industrial"),
+    AI_READ: ("Use agents, workflows and LLM providers", "ai"),
+    AI_MANAGE: ("Configure agents, workflows and LLM providers", "ai"),
+    ML_READ: ("Read ML models and predictions", "ml"),
+    ML_MANAGE: ("Train ML models and record predictions", "ml"),
+    OPERATIONS_MANAGE: ("Manage retention, alerts and operations", "operations"),
     AUDIT_READ: ("Read audit events", "operations"),
     ADMIN_ACCESS: ("Access administration", "administration"),
 }
@@ -56,19 +66,21 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, tuple[str, frozenset[str]]] = {
                 WORK_WRITE,
                 INDUSTRIAL_READ,
                 INDUSTRIAL_WRITE,
+                AI_READ,
+                ML_READ,
             }
         ),
     ),
     "approver": (
         "Approver",
         frozenset(
-            {ORGANIZATION_READ, WORK_READ, APPROVAL_DECIDE, INDUSTRIAL_READ}
+            {ORGANIZATION_READ, WORK_READ, APPROVAL_DECIDE, INDUSTRIAL_READ, AI_READ, ML_READ}
         ),
     ),
     "member": (
         "Member",
         frozenset(
-            {ORGANIZATION_READ, WORK_READ, INDUSTRIAL_READ, CONNECTOR_READ}
+            {ORGANIZATION_READ, WORK_READ, INDUSTRIAL_READ, CONNECTOR_READ, AI_READ, ML_READ}
         ),
     ),
 }
@@ -81,9 +93,7 @@ async def ensure_permission_catalog(session: AsyncSession) -> None:
             await repo.create(code=code, name=name, category=category)
 
 
-async def ensure_default_roles(
-    session: AsyncSession, *, organization_id: str
-) -> dict[str, Role]:
+async def ensure_default_roles(session: AsyncSession, *, organization_id: str) -> dict[str, Role]:
     await ensure_permission_catalog(session)
     roles = RoleRepository(session)
     permissions = PermissionRepository(session)
@@ -105,8 +115,6 @@ async def ensure_default_roles(
             if permission is not None:
                 await roles.add_permission(role_id=role.id, permission_id=permission.id)
         for code in set(existing) - codes:
-            await roles.remove_permission(
-                role_id=role.id, permission_id=existing[code].id
-            )
+            await roles.remove_permission(role_id=role.id, permission_id=existing[code].id)
         created[slug] = role
     return created

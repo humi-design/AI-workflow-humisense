@@ -90,9 +90,7 @@ def create_mfa_challenge_token(
         "iss": settings.jwt_issuer,
         "aud": settings.jwt_audience,
         "iat": int(now.timestamp()),
-        "exp": int(
-            (now + timedelta(minutes=settings.mfa_challenge_ttl_minutes)).timestamp()
-        ),
+        "exp": int((now + timedelta(minutes=settings.mfa_challenge_ttl_minutes)).timestamp()),
         "jti": uuid.uuid4().hex,
         "typ": "mfa",
     }
@@ -103,9 +101,7 @@ def create_mfa_challenge_token(
     )
 
 
-def decode_mfa_challenge_token(
-    token: str, settings: Settings | None = None
-) -> TokenPayload:
+def decode_mfa_challenge_token(token: str, settings: Settings | None = None) -> TokenPayload:
     settings = settings or get_settings()
     try:
         claims = jwt.decode(

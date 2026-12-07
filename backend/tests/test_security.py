@@ -65,9 +65,7 @@ def test_expired_token_is_rejected() -> None:
 
 def test_tampered_token_is_rejected() -> None:
     settings = build_settings()
-    token = create_access_token(
-        subject="user-1", organization_id="org-1", settings=settings
-    )
+    token = create_access_token(subject="user-1", organization_id="org-1", settings=settings)
     tampered = token[:-2] + ("aa" if token[-2:] != "aa" else "bb")
     with pytest.raises(UnauthorizedError):
         decode_access_token(tampered, settings)
@@ -76,9 +74,7 @@ def test_tampered_token_is_rejected() -> None:
 def test_token_from_another_audience_is_rejected() -> None:
     issuer_settings = build_settings()
     other_settings = build_settings(jwt_audience="other-api")
-    token = create_access_token(
-        subject="user-1", organization_id="org-1", settings=issuer_settings
-    )
+    token = create_access_token(subject="user-1", organization_id="org-1", settings=issuer_settings)
     with pytest.raises(UnauthorizedError):
         decode_access_token(token, other_settings)
 
@@ -86,9 +82,7 @@ def test_token_from_another_audience_is_rejected() -> None:
 def test_token_from_another_issuer_is_rejected() -> None:
     settings = build_settings()
     other_settings = build_settings(jwt_issuer="https://other-issuer.example")
-    token = create_access_token(
-        subject="user-1", organization_id="org-1", settings=other_settings
-    )
+    token = create_access_token(subject="user-1", organization_id="org-1", settings=other_settings)
     with pytest.raises(UnauthorizedError):
         decode_access_token(token, settings)
 

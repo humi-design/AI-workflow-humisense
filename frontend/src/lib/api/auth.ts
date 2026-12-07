@@ -484,6 +484,23 @@ export async function finishPasskeyLogin(input: {
   return store(bundle);
 }
 
+export async function updateCurrentOrganization(payload: {
+  name?: string;
+  brand_name?: string;
+  brand_primary_color?: string;
+  brand_logo_url?: string;
+  mfa_required?: boolean;
+}): Promise<AuthOrganization> {
+  return apiFetch<AuthOrganization>("/organizations/current", {
+    method: "PATCH",
+    headers: {
+      ...jsonHeaders(),
+      Authorization: `Bearer ${getAccessToken() ?? ""}`,
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function fetchOrganizationEmailSettings(): Promise<AuthOrganization> {
   return apiFetch<AuthOrganization>("/organizations/current", {
     headers: { Authorization: `Bearer ${getAccessToken() ?? ""}` },

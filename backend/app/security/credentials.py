@@ -43,8 +43,7 @@ class CredentialCipher:
             return self._fernet.decrypt(token.encode("ascii")).decode("utf-8")
         except (InvalidToken, ValueError) as exc:
             raise ConfigurationError(
-                "Connector credentials could not be decrypted. "
-                "Check CONNECTOR_ENCRYPTION_KEY."
+                "Connector credentials could not be decrypted. Check CONNECTOR_ENCRYPTION_KEY."
             ) from exc
 
     def encrypt_json(self, value: dict[str, Any]) -> str:

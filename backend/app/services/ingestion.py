@@ -67,9 +67,7 @@ class ConnectorIngestionService:
         self.session = session
         self.settings = settings or get_settings()
         self.registry = registry or build_connector_registry()
-        self.connectors = ConnectorService(
-            session, settings=self.settings, registry=self.registry
-        )
+        self.connectors = ConnectorService(session, settings=self.settings, registry=self.registry)
         self.runs = ConnectorRunRepository(session)
         self.deliveries = ConnectorDeliveryRepository(session)
         self.quarantines = ConnectorQuarantineRepository(session)
@@ -336,8 +334,10 @@ class ConnectorIngestionService:
         run.records_quarantined = counts["quarantined"]
         run.records_failed = counts["failed"]
         run.completed_at = utcnow()
-        if counts["quarantined"] == 0 and counts["failed"] == 0 and (
-            counts["ingested"] > 0 or counts["duplicate"] > 0
+        if (
+            counts["quarantined"] == 0
+            and counts["failed"] == 0
+            and (counts["ingested"] > 0 or counts["duplicate"] > 0)
         ):
             run.status = ConnectorRunStatus.SUCCEEDED
         elif counts["ingested"] > 0 or counts["duplicate"] > 0:
@@ -345,9 +345,7 @@ class ConnectorIngestionService:
         else:
             run.status = ConnectorRunStatus.FAILED
         if run.status is ConnectorRunStatus.FAILED:
-            run.error_message = (
-                f"{counts['quarantined']} quarantined, {counts['failed']} failed"
-            )
+            run.error_message = f"{counts['quarantined']} quarantined, {counts['failed']} failed"
 
         if run.status is ConnectorRunStatus.SUCCEEDED:
             connector.status = ConnectorStatus.ACTIVE

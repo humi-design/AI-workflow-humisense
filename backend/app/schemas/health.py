@@ -13,9 +13,7 @@ ComponentStatus = Literal["ok", "unavailable"]
 class ComponentHealth(BaseModel):
     status: ComponentStatus
     latency_ms: float | None = None
-    detail: str | None = Field(
-        default=None, description="Non-sensitive diagnostic summary."
-    )
+    detail: str | None = Field(default=None, description="Non-sensitive diagnostic summary.")
 
 
 class LivenessResponse(BaseModel):
@@ -38,3 +36,8 @@ class ReadinessResponse(BaseModel):
 
 class HealthSummaryResponse(ReadinessResponse):
     uptime_seconds: float
+
+
+class OperationalHealthResponse(ReadinessResponse):
+    uptime_seconds: float
+    details: dict[str, str | int | float | bool | None] = Field(default_factory=dict)

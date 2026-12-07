@@ -8,6 +8,7 @@ import {
   Inbox,
   Sparkles,
 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 
 import { useShell } from "@/components/layout/shell-context";
@@ -17,7 +18,6 @@ import {
   MetricStrip,
   Panel,
   PriorityLabel,
-  ProgressBar,
   RiskLabel,
   SectionHeading,
   StatusLabel,
@@ -25,22 +25,18 @@ import {
 import { SourceBadge, SourceNote } from "@/components/shell/source-badge";
 import { StatusIndicator } from "@/components/shell/status-indicator";
 import { Button } from "@/components/ui/button";
-import {
-  demoActivities,
-  demoAgents,
-  demoAlerts,
-  demoTasks,
-  type WorkItem,
-} from "@/lib/demo-data";
+import { fetchAgentRuns, fetchAgents } from "@/lib/api/ai";
+import { getAccessToken } from "@/lib/api/session";
+import { fetchAuditEvents, fetchTasks } from "@/lib/api/work";
+import type { WorkItem } from "@/lib/domain-types";
+import { formatRelative } from "@/lib/format";
 import type { DataSource } from "@/lib/hooks/use-workspace-data";
 import { useApprovals, useProduction, useWorkItems } from "@/lib/hooks/use-workspace-data";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/providers/auth-provider";
 
 function combineSources(sources: DataSource[]): DataSource {
-  if (sources.includes("demo-fallback")) return "demo-fallback";
-  if (sources.every((source) => source === "live")) return "live";
-  return "demo";
+  return sources.every((source) => source === "live") ? "live" : "offline";
 }
 
 const workColumns: DataTableColumn<WorkItem>[] = [
@@ -94,14 +90,47 @@ export function HomePage() {
   const firstName = session?.user.full_name?.trim().split(/\s+/)[0] ?? "there";
   const navigate = useNavigate();
   const { openCompanion } = useShell();
+  const token = getAccessToken();
   const workItems = useWorkItems();
   const approvals = useApprovals();
   const production = useProduction();
+  const tasksQuery = useQuery({
+    queryKey: ["home-tasks"],
+    queryFn: () => fetchTasks(),
+    enabled: Boolean(token),
+    retry: false,
+  });
+  const agentsQuery = useQuery({
+    queryKey: ["home-agents"],
+    queryFn: fetchAgents,
+    enabled: Boolean(token),
+    retry: false,
+  });
+  const runsQuery = useQuery({
+    queryKey: ["home-agent-runs"],
+    queryFn: fetchAgentRuns,
+    enabled: Boolean(token),
+    retry: false,
+  });
+  const auditQuery = useQuery({
+    queryKey: ["home-activity"],
+    queryFn: () => fetchAuditEvents({ limit: 8 }),
+    enabled: Boolean(token),
+    retry: false,
+  });
   const source = combineSources([workItems.source, approvals.source, production.source]);
   const openWork = workItems.data.filter((item) => !["completed", "cancelled", "rejected"].includes(item.status));
   const todayWork = openWork.slice(0, 5);
-  const alerts = production.data.anomalies.length > 0 ? production.data.anomalies : demoAlerts;
+  const alerts = production.data.anomalies;
   const lines = production.data.lines;
+  const tasks = tasksQuery.data ?? [];
+  const agents = agentsQuery.data ?? [];
+  const activeRuns = (runsQuery.data ?? []).filter((run) => run.status === "running");
+  const aiTasks = tasks.filter((task) =>
+    ["ai_working", "ai_partially_completed", "executing"].includes(task.status),
+  );
+  const activity = auditQuery.data ?? [];
+  const activeAgentNames = new Map(agents.map((agent) => [agent.id, agent.name]));
   const runningMachines = lines.flatMap((line) => line.machines).filter((machine) => machine.status === "running").length;
   const totalMachines = lines.flatMap((line) => line.machines).length;
   const today = new Intl.DateTimeFormat(undefined, {
@@ -115,7 +144,11 @@ export function HomePage() {
       <PageHeader
         eyebrow="Operations / Home"
         title={`Good morning, ${firstName}.`}
-        description="The plant is running. Two decisions need you before the afternoon shift, and the Line 3 quality signal is still the highest-risk item in the queue."
+        description={
+          openWork.length > 0
+            ? `${openWork.length} open work item${openWork.length === 1 ? "" : "s"} and ${approvals.data.filter((approval) => approval.status === "pending").length} pending decision${approvals.data.filter((approval) => approval.status === "pending").length === 1 ? "" : "s"} need attention.`
+            : "No open work is waiting. Review production signals and recent activity below."
+        }
         meta={
           <>
             <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -158,8 +191,8 @@ export function HomePage() {
           },
           {
             label: "AI work in progress",
-            value: String(demoTasks.filter((task) => task.status === "ai_working" || task.status === "in_progress").length),
-            detail: `${demoAgents.filter((agent) => agent.status === "running").length} agent active`,
+            value: String(aiTasks.length),
+            detail: `${activeRuns.length} agent run${activeRuns.length === 1 ? "" : "s"} active`,
             tone: "ai",
           },
           {
@@ -211,6 +244,11 @@ export function HomePage() {
               />
             </div>
             <div className="divide-y">
+              {alerts.length === 0 ? (
+                <p className="px-4 py-6 text-sm text-muted-foreground">
+                  No anomalies are open. Signals that cross a control limit will appear here.
+                </p>
+              ) : null}
               {alerts.slice(0, 3).map((alert) => (
                 <div key={alert.id} className="flex gap-3 px-4 py-4">
                   <span
@@ -253,6 +291,11 @@ export function HomePage() {
               />
             </div>
             <div className="divide-y">
+              {approvals.data.length === 0 ? (
+                <p className="px-4 py-6 text-sm text-muted-foreground">
+                  No approvals are waiting for a human decision.
+                </p>
+              ) : null}
               {approvals.data.slice(0, 2).map((approval) => (
                 <div key={approval.id} className="px-4 py-4">
                   <div className="flex items-start justify-between gap-3">
@@ -285,7 +328,7 @@ export function HomePage() {
         <div className="flex flex-col gap-4 border-b px-4 py-4 sm:flex-row sm:items-end sm:justify-between sm:px-5">
           <SectionHeading
             title="Production overview"
-            description="OEE, output and asset health across the active lines."
+            description="Asset health and operating state across the active lines."
           />
           <div className="flex items-center gap-4 text-xs text-muted-foreground">
             <span className="flex items-center gap-1.5">
@@ -305,6 +348,11 @@ export function HomePage() {
           </div>
         </div>
         <div className="divide-y">
+          {lines.length === 0 ? (
+            <p className="px-4 py-6 text-sm text-muted-foreground">
+              No production lines are registered for this organization.
+            </p>
+          ) : null}
           {lines.map((line) => (
             <div key={line.id} className="grid gap-3 px-4 py-4 sm:grid-cols-[1.1fr_1fr_1.2fr_auto] sm:items-center sm:px-5">
               <div>
@@ -313,12 +361,13 @@ export function HomePage() {
               </div>
               <StatusLabel status={line.status} />
               <div className="flex items-center gap-3">
-                <ProgressBar value={line.oee} tone={line.oee >= 85 ? "success" : "warning"} label={`${line.name} OEE`} />
-                <span className="w-10 text-right font-mono text-[10px] text-muted-foreground">{line.oee}%</span>
+                <span className="font-mono text-[10px] text-muted-foreground">
+                  {line.machines.filter((machine) => machine.status === "running").length}/{line.machines.length} assets running
+                </span>
               </div>
               <div className="flex items-center justify-between gap-3 sm:justify-end">
                 <span className="font-mono text-[10px] text-muted-foreground">
-                  {line.output.toLocaleString()} / {line.target.toLocaleString()}
+                  {line.machines.filter((machine) => machine.status === "fault").length} faulted
                 </span>
                 <Link to="/production" className="text-muted-foreground transition-colors hover:text-primary" aria-label={`Open ${line.name}`}>
                   <ArrowUpRight className="size-4" aria-hidden="true" />
@@ -335,24 +384,25 @@ export function HomePage() {
             <SectionHeading
               title="AI work in progress"
               description="Tasks currently delegated to an agent or running with AI assistance."
-              action={<StatusIndicator tone="ai" label={`${demoAgents.filter((agent) => agent.status === "running").length} active`} />}
+              action={<StatusIndicator tone="ai" label={`${activeRuns.length} active`} />}
             />
           </div>
           <div className="divide-y">
-            {demoTasks.map((task) => (
-              <div key={task.id} className="grid gap-3 px-4 py-4 sm:grid-cols-[1fr_auto] sm:items-center sm:px-5">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-[9px] text-muted-foreground">{task.code}</span>
-                    <StatusLabel status={task.status} />
-                  </div>
-                  <p className="mt-1 truncate text-sm font-medium">{task.title}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{task.owner}</p>
+            {aiTasks.length === 0 ? (
+              <p className="px-4 py-6 text-sm text-muted-foreground">
+                No tasks are running with AI assistance right now.
+              </p>
+            ) : null}
+            {aiTasks.slice(0, 5).map((task) => (
+              <div key={task.id} className="px-4 py-4 sm:px-5">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[9px] text-muted-foreground">{task.id.slice(0, 8)}</span>
+                  <StatusLabel status={task.status} />
                 </div>
-                <div className="flex items-center gap-3 sm:w-40">
-                  <ProgressBar value={task.progress} tone={task.progress > 60 ? "success" : "primary"} label={`${task.code} progress`} />
-                  <span className="w-8 text-right font-mono text-[10px] text-muted-foreground">{task.progress}%</span>
-                </div>
+                <p className="mt-1 truncate text-sm font-medium">{task.title}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {task.assigned_employee_id ? "Assigned employee" : "Unassigned"} · {formatRelative(task.updated_at)}
+                </p>
               </div>
             ))}
           </div>
@@ -363,22 +413,38 @@ export function HomePage() {
             <SectionHeading title="Recent activity" description="Human decisions, agent actions and system events." />
           </div>
           <ol className="divide-y">
-            {demoActivities.map((activity) => (
-              <li key={activity.id} className="flex gap-3 px-4 py-4 sm:px-5">
+            {activity.length === 0 ? (
+              <li className="px-4 py-6 text-sm text-muted-foreground sm:px-5">
+                No audit activity has been recorded yet.
+              </li>
+            ) : null}
+            {activity.map((event) => (
+              <li key={event.id} className="flex gap-3 px-4 py-4 sm:px-5">
                 <span
                   className={cn(
                     "mt-1.5 size-1.5 shrink-0 rounded-full",
-                    activity.kind === "ai" ? "bg-primary" : activity.kind === "system" ? "bg-chart-3" : "bg-success",
+                    event.actor_type === "agent" ? "bg-primary" : event.actor_type === "system" ? "bg-chart-3" : "bg-success",
                   )}
                   aria-hidden="true"
                 />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm leading-5">
-                    <span className="font-medium">{activity.actor}</span>{" "}
-                    <span className="text-muted-foreground">{activity.action}</span>{" "}
-                    <span className="font-mono text-[10px] text-foreground">{activity.target}</span>
+                    <span className="font-medium">
+                      {event.actor_type === "agent"
+                        ? (activeAgentNames.get(event.actor_user_id ?? "") ?? "Agent")
+                        : event.actor_type === "system"
+                          ? "System"
+                          : (event.actor_user_id?.slice(0, 8) ?? "User")}
+                    </span>{" "}
+                    <span className="text-muted-foreground">{event.action.replaceAll(".", " ")}</span>{" "}
+                    <span className="font-mono text-[10px] text-foreground">
+                      {event.entity_type}
+                      {event.entity_id ? `:${event.entity_id.slice(0, 8)}` : ""}
+                    </span>
                   </p>
-                  <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.1em] text-muted-foreground">{activity.time}</p>
+                  <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.1em] text-muted-foreground">
+                    {formatRelative(event.occurred_at)}
+                  </p>
                 </div>
               </li>
             ))}

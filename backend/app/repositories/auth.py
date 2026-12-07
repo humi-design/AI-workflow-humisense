@@ -66,9 +66,7 @@ class AuthSessionRepository(BaseRepository[AuthSession]):
         )
         return int(result.rowcount or 0)
 
-    async def revoke_all_for_organization(
-        self, organization_id: str, *, reason: str
-    ) -> int:
+    async def revoke_all_for_organization(self, organization_id: str, *, reason: str) -> int:
         result = await self._session.execute(
             update(AuthSession)
             .where(
@@ -203,9 +201,7 @@ class PasswordResetTokenRepository(BaseRepository[PasswordResetToken]):
     async def get_by_hash(
         self, token_hash: str, *, for_update: bool = False
     ) -> PasswordResetToken | None:
-        stmt = select(PasswordResetToken).where(
-            PasswordResetToken.token_hash == token_hash
-        )
+        stmt = select(PasswordResetToken).where(PasswordResetToken.token_hash == token_hash)
         if for_update:
             stmt = stmt.with_for_update()
         return (await self._session.execute(stmt)).scalar_one_or_none()
@@ -228,9 +224,7 @@ class EmailVerificationTokenRepository(BaseRepository[EmailVerificationToken]):
     async def get_by_hash(
         self, token_hash: str, *, for_update: bool = False
     ) -> EmailVerificationToken | None:
-        stmt = select(EmailVerificationToken).where(
-            EmailVerificationToken.token_hash == token_hash
-        )
+        stmt = select(EmailVerificationToken).where(EmailVerificationToken.token_hash == token_hash)
         if for_update:
             stmt = stmt.with_for_update()
         return (await self._session.execute(stmt)).scalar_one_or_none()

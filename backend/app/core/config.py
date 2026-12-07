@@ -85,6 +85,7 @@ class Settings(BaseSettings):
     cookie_domain: str | None = None
     connector_encryption_key: SecretStr | None = None
     connector_allow_private_networks: bool = False
+    connector_allow_insecure_http: bool = False
     trust_forwarded_headers: bool = False
     trusted_proxy_ips: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
@@ -163,6 +164,16 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     log_format: LogFormat = "json"
     request_id_header: str = "X-Request-ID"
+    log_sink_url: str | None = None
+    log_sink_token: SecretStr | None = None
+    log_sink_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
+
+    # --- Observability and operations --------------------------------------
+    metrics_enabled: bool = True
+    metrics_token: SecretStr | None = None
+    task_heartbeat_stale_minutes: int = Field(default=90, ge=5, le=10080)
+    retention_enabled: bool = True
+    retention_dry_run: bool = True
 
     # --- LLM providers (keys only; no provider is called during boot) ------
     default_llm_provider: LLMProviderName = "openai"
@@ -190,6 +201,15 @@ class Settings(BaseSettings):
     def _empty_domain_to_none(cls, value: object) -> object:
         if isinstance(value, str):
             return value.strip() or None
+        return value
+
+    @field_validator("log_sink_url")
+    @classmethod
+    def _validate_log_sink(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not value.startswith("https://"):
+            raise ValueError("LOG_SINK_URL must use HTTPS")
         return value
 
     @field_validator("api_v1_prefix")
@@ -226,9 +246,7 @@ class Settings(BaseSettings):
                 raise ValueError("Explicit CORS origins are required in production")
             local_hosts = {"*", "localhost", "127.0.0.1", "testserver"}
             if any(host in local_hosts for host in self.allowed_hosts):
-                raise ValueError(
-                    "Production allowed hosts must be explicit public hostnames"
-                )
+                raise ValueError("Production allowed hosts must be explicit public hostnames")
             if "change-me" in (make_url(self.database_url).password or ""):
                 raise ValueError("The production database password must be replaced")
             if not self.cookie_secure:

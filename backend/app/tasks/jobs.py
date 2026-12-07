@@ -29,9 +29,7 @@ async def check_database(context: TaskContext) -> None:
 async def retry_connector_deliveries(context: TaskContext) -> None:
     registry = build_connector_registry()
     async with context.database.session_factory()() as session:
-        service = ConnectorIngestionService(
-            session, settings=context.settings, registry=registry
-        )
+        service = ConnectorIngestionService(session, settings=context.settings, registry=registry)
         retried = await service.retry_due(limit=200)
         await session.commit()
     context.logger.info(
@@ -71,4 +69,174 @@ async def expire_approvals(context: TaskContext) -> None:
     context.logger.info(
         "task_completed",
         extra={"event": "task_completed", "task": "approval-expiry", "expired": expired},
+    )
+
+
+@register_task("retention-run", "Apply enabled retention policies in safe batches.")
+async def run_retention(context: TaskContext) -> None:
+    from sqlalchemy import select
+
+    from app.models.organization import Organization
+    from app.services.retention import RetentionService
+
+    if not context.settings.retention_enabled:
+        return
+    deleted = 0
+    async with context.database.session_factory()() as session:
+        organizations = list((await session.execute(select(Organization.id))).scalars().all())
+        for organization_id in organizations:
+            service = RetentionService(session, settings=context.settings)
+            for policy in await service.list_policies(organization_id=organization_id):
+                if not policy.enabled:
+                    continue
+                run = await service.execute(
+                    organization_id=organization_id,
+                    data_class=policy.data_class,
+                    dry_run=context.settings.retention_dry_run,
+                    limit=1000,
+                )
+                deleted += run.deleted_count
+        await session.commit()
+    context.logger.info(
+        "task_completed",
+        extra={"event": "task_completed", "task": "retention-run", "deleted": deleted},
+    )
+
+
+@register_task("alert-evaluate", "Evaluate operational alert rules and queue notifications.")
+async def evaluate_alerts(context: TaskContext) -> None:
+    from sqlalchemy import select
+
+    from app.models.organization import Organization
+    from app.services.alerts import AlertService
+
+    fired = 0
+    async with context.database.session_factory()() as session:
+        organizations = list((await session.execute(select(Organization.id))).scalars().all())
+        for organization_id in organizations:
+            fired += len(
+                await AlertService(session, settings=context.settings).evaluate(
+                    organization_id=organization_id
+                )
+            )
+        await session.commit()
+    context.logger.info(
+        "task_completed",
+        extra={"event": "task_completed", "task": "alert-evaluate", "fired": fired},
+    )
+
+
+@register_task("provider-health", "Test configured LLM providers and record their state.")
+async def provider_health(context: TaskContext) -> None:
+    from sqlalchemy import select
+
+    from app.models.organization import Organization
+    from app.services.llm_gateway import LLMProviderService
+
+    checked = 0
+    async with context.database.session_factory()() as session:
+        organizations = list((await session.execute(select(Organization.id))).scalars().all())
+        for organization_id in organizations:
+            service = LLMProviderService(session, settings=context.settings)
+            for provider in await service.list(organization_id=organization_id):
+                await service.test(organization_id=organization_id, provider_id=provider["id"])
+                checked += 1
+        await session.commit()
+    context.logger.info(
+        "task_completed",
+        extra={"event": "task_completed", "task": "provider-health", "checked": checked},
+    )
+
+
+@register_task(
+    "ml-anomaly-scan", "Score recent readings with active ML models and record anomalies."
+)
+async def scan_ml_anomalies(context: TaskContext) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import select
+
+    from app.ml.pipeline import MLService
+    from app.models.enums import AnomalySeverity, AnomalyStatus
+    from app.models.industrial import Anomaly, SensorReading
+    from app.models.platform import MLModel
+
+    detected = 0
+    async with context.database.session_factory()() as session:
+        models = list(
+            (await session.execute(select(MLModel).where(MLModel.status == "active")))
+            .scalars()
+            .all()
+        )
+        for model in models:
+            tag_id = (model.metadata_json or {}).get("tag_id")
+            if not tag_id:
+                continue
+            since = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=1)
+            readings = list(
+                (
+                    await session.execute(
+                        select(SensorReading)
+                        .where(
+                            SensorReading.organization_id == model.organization_id,
+                            SensorReading.tag_id == tag_id,
+                            SensorReading.recorded_at >= since,
+                        )
+                        .order_by(SensorReading.recorded_at.desc())
+                        .limit(200)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            values = [row.value_float for row in reversed(readings) if row.value_float is not None]
+            if not values:
+                continue
+            prediction = await MLService(session).predict(
+                organization_id=model.organization_id,
+                model_id=model.id,
+                values=values,
+                tag_id=tag_id,
+            )
+            if not (prediction.prediction_json or {}).get("is_anomaly"):
+                continue
+            duplicate = (
+                await session.execute(
+                    select(Anomaly.id).where(
+                        Anomaly.organization_id == model.organization_id,
+                        Anomaly.tag_id == tag_id,
+                        Anomaly.status == AnomalyStatus.OPEN,
+                        Anomaly.detected_at >= since,
+                    )
+                )
+            ).scalar_one_or_none()
+            if duplicate:
+                continue
+            session.add(
+                Anomaly(
+                    organization_id=model.organization_id,
+                    tag_id=tag_id,
+                    anomaly_type="statistical_outlier",
+                    severity=AnomalySeverity.MEDIUM,
+                    score=prediction.score,
+                    detected_at=datetime.now(UTC).replace(tzinfo=None),
+                    status=AnomalyStatus.OPEN,
+                    description=(
+                        "Statistical outlier detected. Investigate evidence before "
+                        "concluding a machine fault."
+                    ),
+                    metadata_json={
+                        "ml_model_id": model.id,
+                        "ml_model_version": model.version,
+                        "ml_prediction_id": prediction.id,
+                        "validation_status": prediction.validation_status,
+                        "simulated": False,
+                    },
+                )
+            )
+            detected += 1
+        await session.commit()
+    context.logger.info(
+        "task_completed",
+        extra={"event": "task_completed", "task": "ml-anomaly-scan", "detected": detected},
     )

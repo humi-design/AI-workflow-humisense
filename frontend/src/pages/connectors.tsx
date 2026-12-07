@@ -107,7 +107,7 @@ const CONFIG_FIELDS: Record<string, FieldSpec[]> = {
   mqtt: [
     { key: "broker_url", label: "Broker URL", placeholder: "mqtts://broker.example.com:8883" },
     { key: "topic", label: "Topic", placeholder: "plant/+/telemetry" },
-    { key: "client_id", label: "Client ID", placeholder: "humisense-demo" },
+    { key: "client_id", label: "Client ID", placeholder: "humisense-client" },
   ],
   opcua: [
     { key: "endpoint", label: "OPC-UA endpoint", placeholder: "opc.tcp://historian:4840" },

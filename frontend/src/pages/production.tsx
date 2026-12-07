@@ -1,4 +1,5 @@
-import { ArrowUpRight, Factory, Gauge, Sparkles, TriangleAlert } from "lucide-react";
+import { ArrowUpRight, Factory, Sparkles, TriangleAlert } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -10,14 +11,14 @@ import {
   KeyValue,
   MetricStrip,
   Panel,
-  ProgressBar,
   SectionHeading,
   StatusLabel,
 } from "@/components/shell/presentation";
 import { SourceBadge, SourceNote } from "@/components/shell/source-badge";
 import { StatusIndicator } from "@/components/shell/status-indicator";
 import { Button } from "@/components/ui/button";
-import { demoAlerts, type Machine } from "@/lib/demo-data";
+import type { Machine } from "@/lib/domain-types";
+import { fetchMlModels } from "@/lib/api/ai";
 import { useProduction } from "@/lib/hooks/use-workspace-data";
 import { cn } from "@/lib/utils";
 
@@ -59,30 +60,16 @@ function MachineDialog({ machine, lineName, onClose }: { machine: Machine; lineN
       <div className="flex items-center justify-between gap-3 border-b pb-4">
         <StatusLabel status={machine.status} />
         <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
-          {machine.utilization}% utilization
+          {machine.machineType}
         </span>
       </div>
       <div className="mt-5 grid gap-5 sm:grid-cols-2">
         <dl className="grid grid-cols-2 gap-4">
           <KeyValue label="Asset code">{machine.code}</KeyValue>
           <KeyValue label="Line">{lineName}</KeyValue>
-          <KeyValue label="Last service">{machine.lastService}</KeyValue>
+          <KeyValue label="Type">{machine.machineType}</KeyValue>
           <KeyValue label="State">{machine.status}</KeyValue>
         </dl>
-        <div className="border-t pt-4 sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0">
-          <p className="eyebrow text-muted-foreground">Utilization</p>
-          <p className="mt-2 font-display text-3xl font-semibold">{machine.utilization}%</p>
-          <ProgressBar
-            value={machine.utilization}
-            tone={machine.utilization > 75 ? "success" : machine.utilization > 30 ? "warning" : "destructive"}
-            className="mt-3"
-            label={`${machine.name} utilization`}
-          />
-          <p className="mt-3 text-xs leading-5 text-muted-foreground">
-            Utilization is a demo value in this shell. The live signal pipeline will provide the
-            machine-level metric when telemetry connectors are connected.
-          </p>
-        </div>
       </div>
     </Dialog>
   );
@@ -90,15 +77,16 @@ function MachineDialog({ machine, lineName, onClose }: { machine: Machine; lineN
 
 export function ProductionPage() {
   const production = useProduction();
+  const modelsQuery = useQuery({ queryKey: ["ml-models"], queryFn: fetchMlModels, retry: false });
   const [lineFilter, setLineFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [selected, setSelected] = useState<{ machine: Machine; lineName: string } | null>(null);
 
   const lines = production.data.lines;
-  const anomalies = production.data.anomalies.length > 0 ? production.data.anomalies : demoAlerts;
+  const anomalies = production.data.anomalies;
   const allMachines = lines.flatMap((line) => line.machines);
   const running = allMachines.filter((machine) => machine.status === "running").length;
-  const averageOee = lines.length > 0 ? Math.round(lines.reduce((sum, line) => sum + line.oee, 0) / lines.length) : 0;
+  const faulted = allMachines.filter((machine) => machine.status === "fault").length;
   const visibleLines = lineFilter === "all" ? lines : lines.filter((line) => line.id === lineFilter);
   const activeFilters = [lineFilter !== "all", statusFilter !== "all"].filter(Boolean).length;
 
@@ -143,7 +131,7 @@ export function ProductionPage() {
         metrics={[
           { label: "Lines active", value: `${lines.filter((line) => line.status === "active").length}/${lines.length}`, detail: "All scheduled lines", tone: "ok" },
           { label: "Machines running", value: `${running}/${allMachines.length}`, detail: `${allMachines.length - running} need attention`, tone: running === allMachines.length ? "ok" : "warning" },
-          { label: "Average OEE", value: `${averageOee}%`, detail: "Across active lines", tone: averageOee >= 85 ? "ok" : "warning" },
+          { label: "Assets in fault", value: String(faulted), detail: "Require maintenance review", tone: faulted > 0 ? "critical" : "ok" },
           { label: "Open anomalies", value: String(anomalies.length), detail: `${anomalies.filter((anomaly) => anomaly.severity === "critical").length} critical`, tone: anomalies.length > 0 ? "critical" : "ok" },
         ]}
       />
@@ -185,7 +173,9 @@ export function ProductionPage() {
                     </div>
                     <div className="flex items-center gap-4">
                       <StatusLabel status={line.status} />
-                      <span className="font-mono text-[10px] text-muted-foreground">OEE {line.oee}%</span>
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        {line.machines.filter((machine) => machine.status === "running").length}/{line.machines.length} running
+                      </span>
                     </div>
                   </div>
                   {machines.length === 0 ? (
@@ -209,13 +199,13 @@ export function ProductionPage() {
                           <span className="min-w-0">
                             <span className="block text-sm font-medium">{machine.name}</span>
                             <span className="block font-mono text-[9px] uppercase tracking-[0.1em] text-muted-foreground">
-                              {machine.code} · {machine.lastService}
+                              {machine.code} · {machine.machineType}
                             </span>
                           </span>
                         </div>
                         <div className="flex items-center gap-4">
                           <StatusLabel status={machine.status} />
-                          <span className="w-24 font-mono text-[10px] text-muted-foreground">{machine.utilization}%</span>
+
                           <ArrowUpRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
                         </div>
                       </button>
@@ -264,29 +254,27 @@ export function ProductionPage() {
             </div>
           </Panel>
 
-          <Panel>
-            <div className="border-b px-4 py-4">
-              <SectionHeading title="Shift output" description="Current output against the shift target." action={<Gauge className="size-4 text-muted-foreground" aria-hidden="true" />} />
-            </div>
-            <div className="space-y-4 px-4 py-4">
-              {lines.map((line) => {
-                const percent = Math.round((line.output / Math.max(line.target, 1)) * 100);
-                return (
-                  <div key={line.id}>
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-xs font-medium">{line.name}</span>
-                      <span className="font-mono text-[10px] text-muted-foreground">
-                        {line.output.toLocaleString()} / {line.target.toLocaleString()}
-                      </span>
-                    </div>
-                    <ProgressBar value={percent} tone={percent >= 90 ? "success" : "primary"} className="mt-2" label={`${line.name} output`} />
-                  </div>
-                );
-              })}
-            </div>
-          </Panel>
         </div>
       </div>
+
+      <Panel>
+        <div className="border-b px-4 py-4 sm:px-5">
+          <SectionHeading title="ML models" description="Statistical baselines and anomaly detectors trained on tenant readings." action={<Sparkles className="size-4 text-muted-foreground" aria-hidden="true" />} />
+        </div>
+        <div className="divide-y">
+          {modelsQuery.data?.slice(0, 8).map((model) => (
+            <div key={model.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+              <div>
+                <p className="text-sm font-medium">{model.name}</p>
+                <p className="mt-1 font-mono text-[10px] text-muted-foreground">{model.model_type} · v{model.version} · {model.training_row_count} rows</p>
+              </div>
+              <StatusLabel status={model.status} />
+            </div>
+          ))}
+          {modelsQuery.data?.length === 0 ? <p className="px-4 py-8 text-center text-sm text-muted-foreground">No ML models trained yet.</p> : null}
+          {modelsQuery.isError ? <p className="px-4 py-8 text-center text-sm text-muted-foreground">ML models are unavailable.</p> : null}
+        </div>
+      </Panel>
 
       {selected ? (
         <MachineDialog

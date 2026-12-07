@@ -227,12 +227,8 @@ async def create_task_comment(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Soft delete a task",
 )
-async def delete_task(
-    task_id: str, principal: PrincipalDep, session: DbSessionDep
-) -> Response:
-    await TaskService(session).delete(
-        organization_id=principal.organization_id, task_id=task_id
-    )
+async def delete_task(task_id: str, principal: PrincipalDep, session: DbSessionDep) -> Response:
+    await TaskService(session).delete(organization_id=principal.organization_id, task_id=task_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -327,9 +323,7 @@ async def list_approvals(
     return [ApprovalRead.model_validate(item) for item in approvals]
 
 
-@router.get(
-    "/approvals/{approval_id}", response_model=ApprovalRead, summary="Get an approval"
-)
+@router.get("/approvals/{approval_id}", response_model=ApprovalRead, summary="Get an approval")
 async def get_approval(
     approval_id: str, principal: PrincipalDep, session: DbSessionDep
 ) -> ApprovalRead:

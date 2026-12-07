@@ -14,11 +14,13 @@ operating shell, the Layer 04 connector platform, and production-shaped
 authentication. Registration, login, rotating refresh sessions, revocation,
 logout, organization membership, invitations and organization switching are
 implemented end to end. CSV upload, signed webhooks, Canary Labs historian
-polling and configurable REST JSON polling are operational; Email, Microsoft
-Teams, Slack, WhatsApp Business, ERP, CRM, custom manufacturing, OPC-UA, MQTT
-and generic adapters are prepared interfaces. A labelled demo dataset can be
-seeded locally. No credentials are seeded and no tenant identity is accepted
-from a request header.
+polling, configurable REST JSON polling, email, Microsoft Teams, Slack, WhatsApp
+Business, ERP, CRM, custom manufacturing, OPC-UA and MQTT adapters are
+implemented. The provider-independent LLM gateway, tenant-scoped agent runtime,
+workflow orchestration with approval gates, statistical ML pipeline, retention
+policies, alert rules and Prometheus metrics are operational. A labelled demo
+dataset can be seeded locally. No credentials are seeded and no tenant identity
+is accepted from a request header.
 
 ## Stack
 
@@ -28,7 +30,7 @@ from a request header.
 | Backend | Python 3.11+, FastAPI, Pydantic 2, SQLAlchemy 2 (async), Alembic |
 | Database | MySQL 8 (utf8mb4) |
 | AI | Provider-independent contracts for OpenAI, Anthropic Claude and Groq |
-| ML | Python, pandas, NumPy, scikit-learn (lazy-loaded by future implementations) |
+| ML | Python, pandas, NumPy, scikit-learn (statistical baseline and trend models) |
 | Deployment | Static frontend build, Python WSGI/ASGI app, cron-compatible tasks |
 
 ## Repository layout
@@ -46,12 +48,12 @@ from a request header.
 │   │   ├── services/        business services
 │   │   ├── security/        password, JWT, MFA, tenant and authorization primitives
 │   │   ├── connectors/      connector contracts, registry, CSV and webhook adapters
-│   │   ├── intelligence/    insight engine contracts (scaffold)
+│   │   ├── intelligence/    insight engine contracts
 │   │   ├── llm/             provider-independent LLM gateway
-│   │   ├── ml/              model contracts (scaffold)
-│   │   ├── agents/          agent contracts (scaffold)
-│   │   ├── workflows/       workflow contracts (scaffold)
-│   │   ├── memory/          memory store contracts (scaffold)
+│   │   ├── ml/              statistical training, scoring and anomaly detection
+│   │   ├── agents/          bounded tool contracts
+│   │   ├── workflows/       workflow contracts
+│   │   ├── memory/          namespaced memory contracts
 │   │   └── tasks/           cron task registry and CLI
 │   ├── alembic/             migration environment and versions
 │   ├── tests/               pytest suite (real MySQL)
@@ -214,9 +216,10 @@ shell:
 
 All workspace routes are protected. The shell restores a session from the
 HttpOnly refresh cookie on page load, refreshes the access token before it
-expires, and redirects unauthenticated visitors to `/login`. Domain surfaces
-read tenant-scoped API data. If a live API call fails, the screen may show
-explicitly labelled demo fallback content; health and service metadata are
+expires, and redirects unauthenticated visitors to `/login`. Domain surfaces read tenant-scoped API data. Authenticated screens show empty
+states when the API has no records; they never substitute simulated production
+records. The companion and copilot send prompts through the authenticated,
+provider-neutral completion endpoint. Health, metrics and service metadata are
 always read from the API. The shell never trusts an organization id from a
 request header.
 
@@ -586,9 +589,12 @@ origins and wildcard allowed hosts are rejected when `ENVIRONMENT=production`.
 | `memory` | Namespaced organizational memory |
 | `tasks` | Cron jobs and CLI runner |
 
-`intelligence`, `ml`, `agents`, `workflows` and `memory` are contract scaffolds
-in this release. `connectors` implements the shared framework plus operational
-CSV and webhook adapters; the remaining source adapters are prepared interfaces.
+`intelligence` and `memory` remain contract layers. `ml` implements statistical
+baseline and trend training, bounded scoring and anomaly detection. `agents`
+implements a bounded tool runtime with permanent denials and approval gates.
+`workflows` implements sequential execution, approval gates, resume and cancel.
+`connectors` implements CSV, signed webhook, Canary, REST, email, Teams, Slack,
+WhatsApp Business, ERP, CRM, custom manufacturing, OPC-UA and MQTT adapters.
 
 ## Security
 
@@ -677,6 +683,7 @@ same environment variables and serve `frontend/dist` as static files.
 - [Known limitations](docs/KNOWN_LIMITATIONS.md)
 - [Layer 05A security report](docs/LAYER_05A_SECURITY_REPORT.md)
 - [Layer 05B security report](docs/LAYER_05B_SECURITY_REPORT.md)
+- [Layer 06 production readiness](docs/LAYER_06_PRODUCTION_READINESS.md)
 
 ## Current limitations
 
@@ -694,15 +701,21 @@ same environment variables and serve `frontend/dist` as static files.
   configured `WEBAUTHN_RP_ID` / `WEBAUTHN_ORIGIN`.
 - The production entry bundle is ~456 kB; route-level code splitting is in
   place, with settings as the largest route chunk (~42 kB).
-- LLM providers validate configuration but do not call vendor APIs yet.
-- CSV, signed webhooks, Canary Labs historian polling and configurable REST
-  JSON polling are operational. Email, Teams, Slack, WhatsApp Business, ERP,
-  CRM, custom manufacturing, OPC-UA, MQTT and generic connectors are prepared
-  interfaces and return `501` until vendor adapters are implemented and tested.
+- LLM providers call vendor APIs through a provider-neutral gateway with
+  per-tenant configuration, default routing, fallback, usage and cost records.
+  Live vendor verification still requires real API credentials.
+- CSV, signed webhooks, Canary Labs historian polling, configurable REST JSON
+  polling, email, Teams, Slack, WhatsApp Business, ERP, CRM, custom
+  manufacturing, OPC-UA and MQTT connectors are implemented. Vendor-specific
+  contracts should be verified against each customer environment before
+  production use.
 - REST polling rejects private and link-local destinations by default. Set
   `CONNECTOR_ALLOW_PRIVATE_NETWORKS=true` only in a controlled development or
   on-premise network.
-- Intelligence, ML, agents, workflows and memory are contracts.
+- ML, agents and workflows are implemented. Intelligence and memory remain
+  contract layers.
+- Retention policies, alert rules, approval expiry, provider health, ML anomaly
+  scans and audit export are implemented as cron tasks and API surfaces.
 - Audit events are persisted and readable. Connector create, connect,
   disconnect, secret rotation, run completion and quarantine discard emit audit
   records; not every legacy mutation does yet.

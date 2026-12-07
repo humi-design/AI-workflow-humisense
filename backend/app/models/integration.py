@@ -41,9 +41,7 @@ class Connector(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
         String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
     )
     name: Mapped[str] = mapped_column(String(160), nullable=False)
-    connector_type: Mapped[ConnectorType] = mapped_column(
-        enum_type(ConnectorType), nullable=False
-    )
+    connector_type: Mapped[ConnectorType] = mapped_column(enum_type(ConnectorType), nullable=False)
     status: Mapped[ConnectorStatus] = mapped_column(
         enum_type(ConnectorStatus),
         nullable=False,

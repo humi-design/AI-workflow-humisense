@@ -1,8 +1,7 @@
 """Security primitives.
 
-Authentication endpoints are intentionally not implemented yet. These helpers
-exist so identity can only come from verified credentials, never from
-client-supplied headers.
+Identity comes only from verified bearer sessions and server-side membership
+lookups, never from client-supplied tenant or role headers.
 """
 
 from app.security.context import (

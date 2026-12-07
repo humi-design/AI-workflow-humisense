@@ -103,7 +103,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
           </span>
           <StatusIndicator
             tone={live ? "ok" : "warning"}
-            label={live ? "Live API" : "Demo mode"}
+            label={live ? "Live API" : "Signed out"}
             className="text-[9px] text-sidebar-foreground/55"
           />
         </div>

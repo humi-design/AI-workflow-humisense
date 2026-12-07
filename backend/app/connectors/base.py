@@ -39,6 +39,7 @@ class ConnectorContext(BaseModel):
     credentials: dict[str, str] = Field(default_factory=dict, repr=False)
     correlation_id: str | None = None
     allow_private_networks: bool = False
+    allow_insecure_http: bool = False
 
 
 class ConnectorInfo(BaseModel):
@@ -182,9 +183,7 @@ class ConnectorDefinition(ABC):
     async def authenticate(self, context: ConnectorContext) -> AuthResult:
         return AuthResult(authenticated=True, detail="No external authentication required.")
 
-    async def fetch(
-        self, context: ConnectorContext, cursor: str | None = None
-    ) -> FetchResult:
+    async def fetch(self, context: ConnectorContext, cursor: str | None = None) -> FetchResult:
         raise NotImplementedFeatureError(
             f"{self.display_name} polling is not implemented in this release."
         )
@@ -195,17 +194,25 @@ class ConnectorDefinition(ABC):
         payload: bytes,
         headers: Mapping[str, str],
     ) -> list[RawRecord]:
-        raise NotImplementedFeatureError(
-            f"{self.display_name} does not expose a webhook receiver."
-        )
+        raise NotImplementedFeatureError(f"{self.display_name} does not expose a webhook receiver.")
+
+    def webhook_verification(
+        self,
+        context: ConnectorContext,
+        *,
+        query: Mapping[str, str],
+        payload: dict[str, Any] | None,
+        headers: Mapping[str, str],
+        raw_body: bytes = b"",
+    ) -> tuple[int, str, str] | None:
+        """Return a provider verification response, or None to ingest records."""
+        return None
 
     @abstractmethod
     def normalize(self, context: ConnectorContext, raw: RawRecord) -> NormalizedRecord:
         """Convert a source record into the common normalized shape."""
 
-    def validate(
-        self, context: ConnectorContext, record: NormalizedRecord
-    ) -> ValidationResult:
+    def validate(self, context: ConnectorContext, record: NormalizedRecord) -> ValidationResult:
         errors: list[str] = []
         if not record.source.strip():
             errors.append("source is required")
@@ -219,9 +226,7 @@ class ConnectorDefinition(ABC):
             record.occurred_at = record.occurred_at.astimezone(UTC).replace(tzinfo=None)
         return ValidationResult(valid=not errors, errors=errors)
 
-    async def synchronize(
-        self, context: ConnectorContext, cursor: str | None = None
-    ) -> SyncResult:
+    async def synchronize(self, context: ConnectorContext, cursor: str | None = None) -> SyncResult:
         if not self.supports_polling:
             raise BadRequestError(
                 "This connector is upload or webhook driven and does not support polling."
@@ -244,9 +249,7 @@ class ConnectorDefinition(ABC):
             },
         )
 
-    def delivery_identity(
-        self, context: ConnectorContext, raw: RawRecord
-    ) -> DeliveryIdentity:
+    def delivery_identity(self, context: ConnectorContext, raw: RawRecord) -> DeliveryIdentity:
         checksum = checksum_payload(raw.payload)
         source = raw.source or str(context.config.get("source") or self.key)
         event_type = raw.event_type or str(context.config.get("event_type") or "event")
@@ -302,6 +305,7 @@ def build_context(
     credentials: Mapping[str, str] | None = None,
     correlation_id: str | None = None,
     allow_private_networks: bool = False,
+    allow_insecure_http: bool = False,
 ) -> ConnectorContext:
     return ConnectorContext(
         organization_id=organization_id,
@@ -310,4 +314,5 @@ def build_context(
         credentials={key: str(value) for key, value in (credentials or {}).items()},
         correlation_id=correlation_id,
         allow_private_networks=allow_private_networks,
+        allow_insecure_http=allow_insecure_http,
     )

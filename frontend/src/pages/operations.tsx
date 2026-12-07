@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
+import { AlertsPanel, RetentionPanel } from "@/components/operations/governance-panels";
 import { DataTable, type DataTableColumn } from "@/components/shell/data-table";
 import { Dialog, SlideOver } from "@/components/shell/dialog";
 import { FilterSelect, SearchField } from "@/components/shell/filter-bar";
@@ -37,6 +38,7 @@ import {
   fetchTasks,
   transitionTask,
   updateTask,
+  verifyAuditChain,
   type ApiAuditEvent,
   type ApiTask,
   type ApiTaskStatus,
@@ -44,13 +46,15 @@ import {
 import { formatDate, formatRelative } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-type Tab = "tasks" | "people" | "departments" | "audit";
+type Tab = "tasks" | "people" | "departments" | "audit" | "retention" | "alerts";
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "tasks", label: "Tasks" },
   { id: "people", label: "Employees" },
   { id: "departments", label: "Departments" },
   { id: "audit", label: "Audit trail" },
+  { id: "retention", label: "Retention" },
+  { id: "alerts", label: "Alerts" },
 ];
 
 const TASK_GROUPS: Array<{ label: string; statuses: ApiTaskStatus[] }> = [
@@ -243,6 +247,7 @@ export function OperationsPage() {
   const departmentsQuery = useQuery({ queryKey: ["departments"], queryFn: () => fetchDepartments() });
   const auditQuery = useQuery({ queryKey: ["audit", auditAction], queryFn: () => fetchAuditEvents({ limit: 200 }) });
 
+  const verifyAudit = useMutation({ mutationFn: verifyAuditChain });
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ["tasks"] });
     void queryClient.invalidateQueries({ queryKey: ["employees"] });
@@ -365,12 +370,27 @@ export function OperationsPage() {
         </div>
       ) : null}
 
+      {tab === "retention" ? <RetentionPanel /> : null}
+      {tab === "alerts" ? <AlertsPanel /> : null}
+
       {tab === "audit" ? (
         <Panel>
           <div className="flex flex-col gap-3 border-b px-4 py-4 lg:flex-row lg:items-center lg:justify-between">
             <SectionHeading title="Audit trail" description="Tenant-scoped events. Exports carry a SHA-256 manifest." action={<ShieldCheck className="size-4 text-muted-foreground" aria-hidden="true" />} />
-            <div className="flex flex-wrap gap-2"><SearchField value={auditAction} onChange={setAuditAction} placeholder="Filter action" /><Button variant="outline" onClick={() => void downloadAuditExport("csv")}><Download aria-hidden="true" />CSV</Button><Button variant="outline" onClick={() => void downloadAuditExport("json")}><Download aria-hidden="true" />JSON</Button></div>
+            <div className="flex flex-wrap gap-2"><SearchField value={auditAction} onChange={setAuditAction} placeholder="Filter action" /><Button variant="outline" onClick={() => verifyAudit.mutate()} disabled={verifyAudit.isPending}><ShieldCheck aria-hidden="true" />Verify chain</Button><Button variant="outline" onClick={() => void downloadAuditExport("csv")}><Download aria-hidden="true" />CSV</Button><Button variant="outline" onClick={() => void downloadAuditExport("json")}><Download aria-hidden="true" />JSON</Button></div>
           </div>
+          {verifyAudit.data ? (
+            <div className={verifyAudit.data.valid ? "border-b bg-success/10 px-4 py-3 text-xs text-success" : "border-b bg-destructive/10 px-4 py-3 text-xs text-destructive"}>
+              {verifyAudit.data.valid
+                ? `Audit chain verified across ${verifyAudit.data.checked} events.`
+                : `Audit chain failed at event ${verifyAudit.data.broken_event_id ?? "unknown"} (${verifyAudit.data.reason ?? "mismatch"}).`}
+            </div>
+          ) : null}
+          {verifyAudit.isError ? (
+            <div className="border-b bg-destructive/10 px-4 py-3 text-xs text-destructive">
+              {verifyAudit.error instanceof Error ? verifyAudit.error.message : "Audit chain could not be verified."}
+            </div>
+          ) : null}
           <DataTable columns={auditColumns} rows={audit} getRowKey={(event) => event.id} isLoading={auditQuery.isLoading} error={auditQuery.error instanceof Error ? auditQuery.error.message : null} onRetry={() => void auditQuery.refetch()} emptyTitle="No audit events" emptyDescription="Security and business events will appear here." />
         </Panel>
       ) : null}

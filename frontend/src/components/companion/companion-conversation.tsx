@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { StatusIndicator } from "@/components/shell/status-indicator";
 import { Button } from "@/components/ui/button";
-import { companionPrompts, companionReplies } from "@/lib/demo-data";
+import { complete } from "@/lib/api/ai";
 import { cn } from "@/lib/utils";
 
 interface Message {
@@ -12,13 +12,11 @@ interface Message {
   content: string;
 }
 
-function replyFor(prompt: string): string {
-  const lower = prompt.toLowerCase();
-  if (lower.includes("line 3") || lower.includes("torque")) return companionReplies.line3;
-  if (lower.includes("approval") || lower.includes("risk")) return companionReplies.approval;
-  if (lower.includes("shift") || lower.includes("brief")) return companionReplies.shift;
-  return companionReplies.default;
-}
+const DEFAULT_SUGGESTIONS = [
+  "Summarize the highest-risk open work.",
+  "What decisions are waiting for approval?",
+  "Which assets need attention this shift?",
+];
 
 function initialMessages(contextLabel?: string): Message[] {
   return [
@@ -27,14 +25,14 @@ function initialMessages(contextLabel?: string): Message[] {
       role: "assistant",
       content: contextLabel
         ? `I have ${contextLabel} in context. I can summarize the situation, find related work, or prepare a decision brief. What do you need?`
-        : "I have the North River workspace in context. I can summarize the operation, find risk, or prepare a briefing. What do you need?",
+        : "I can summarize open work, production signals and approvals. What do you need?",
     },
   ];
 }
 
 export function CompanionConversation({
   contextLabel,
-  suggestions = companionPrompts,
+  suggestions = DEFAULT_SUGGESTIONS,
   compact = false,
   className,
 }: {
@@ -47,47 +45,76 @@ export function CompanionConversation({
   const [input, setInput] = useState("");
   const [pending, setPending] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const timerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) window.clearTimeout(timerRef.current);
-    };
-  }, []);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, pending]);
 
-  const send = (text: string) => {
+  const send = async (text: string) => {
     const prompt = text.trim();
     if (!prompt || pending) return;
-    setMessages((current) => [
-      ...current,
-      { id: `user-${Date.now()}`, role: "user", content: prompt },
-    ]);
+    const userMessage: Message = {
+      id: `user-${Date.now()}`,
+      role: "user",
+      content: prompt,
+    };
+    const history = messages.filter((message) => message.id !== "welcome");
+    setMessages((current) => [...current, userMessage]);
     setInput("");
     setPending(true);
-    timerRef.current = window.setTimeout(() => {
+    try {
+      const response = await complete(
+        [
+          {
+            role: "system",
+            content: [
+              "You are the Humisense Companion for an industrial operations team.",
+              "Use only the workspace context supplied in this conversation.",
+              "Do not claim that an action was executed. Consequential actions require a human approval.",
+              contextLabel ? `Workspace context: ${contextLabel}.` : "No workspace record is selected.",
+            ].join(" "),
+          },
+          ...history.map((message) => ({ role: message.role, content: message.content })),
+          { role: "user" as const, content: prompt },
+        ],
+        { temperature: 0.2, max_tokens: 800 },
+      );
       setMessages((current) => [
         ...current,
-        { id: `assistant-${Date.now()}`, role: "assistant", content: replyFor(prompt) },
+        {
+          id: `assistant-${Date.now()}`,
+          role: "assistant",
+          content: response.content,
+        },
       ]);
+    } catch (error) {
+      setMessages((current) => [
+        ...current,
+        {
+          id: `assistant-${Date.now()}`,
+          role: "assistant",
+          content:
+            error instanceof Error
+              ? `The model request failed: ${error.message}`
+              : "The model request failed. Check the provider configuration in Settings.",
+        },
+      ]);
+    } finally {
       setPending(false);
-    }, 420);
+    }
   };
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    send(input);
+    void send(input);
   };
 
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
       <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
-        <StatusIndicator tone="ai" label="Companion ready" />
+        <StatusIndicator tone="ai" label={pending ? "Thinking" : "Companion ready"} />
         <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
-          Demo conversation
+          Provider-routed
         </span>
       </div>
 
@@ -105,7 +132,7 @@ export function CompanionConversation({
               ) : null}
               <div
                 className={cn(
-                  "max-w-[86%] border px-3 py-2.5 text-sm leading-6",
+                  "max-w-[86%] whitespace-pre-wrap border px-3 py-2.5 text-sm leading-6",
                   message.role === "assistant"
                     ? "border-border/80 bg-muted/30 text-foreground"
                     : "border-primary/25 bg-primary/10 text-foreground",
@@ -137,8 +164,9 @@ export function CompanionConversation({
             <button
               key={suggestion}
               type="button"
-              onClick={() => send(suggestion)}
-              className="border bg-background px-2 py-1 text-left text-[11px] leading-4 text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+              onClick={() => void send(suggestion)}
+              disabled={pending}
+              className="border bg-background px-2 py-1 text-left text-[11px] leading-4 text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground disabled:opacity-50"
             >
               {suggestion}
             </button>
@@ -153,7 +181,7 @@ export function CompanionConversation({
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
-                  send(input);
+                  void send(input);
                 }
               }}
               rows={2}
@@ -169,7 +197,7 @@ export function CompanionConversation({
           <CornerDownLeft className="size-2.5" aria-hidden="true" />
           Enter to send · Shift + Enter for a new line
           <Sparkles className="ml-auto size-2.5 text-primary/70" aria-hidden="true" />
-          Demo mode
+          Provider-neutral · audited
         </p>
       </div>
     </div>

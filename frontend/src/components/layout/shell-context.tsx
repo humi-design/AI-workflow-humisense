@@ -3,8 +3,7 @@ import { createContext, useContext } from "react";
 export interface WorkspaceOrganization {
   id: string;
   name: string;
-  site: string;
-  plan: string;
+  slug: string;
 }
 
 export interface ShellContextValue {

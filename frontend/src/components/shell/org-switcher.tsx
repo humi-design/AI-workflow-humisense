@@ -6,8 +6,7 @@ import { cn } from "@/lib/utils";
 interface OrganizationOption {
   id: string;
   name: string;
-  site: string;
-  plan: string;
+  slug: string;
 }
 
 export function OrgSwitcher({
@@ -83,7 +82,7 @@ export function OrgSwitcher({
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{organization.name}</span>
-                <span className="block truncate text-xs text-muted-foreground">{organization.site}</span>
+                <span className="block truncate font-mono text-[10px] text-muted-foreground">{organization.slug}</span>
               </span>
               {organization.id === value.id ? (
                 <Check className="mt-1 size-3.5 text-primary" aria-hidden="true" />

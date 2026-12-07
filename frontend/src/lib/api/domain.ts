@@ -8,7 +8,7 @@ import type {
   WorkItem,
   WorkItemPriority,
   WorkItemStatus,
-} from "@/lib/demo-data";
+} from "@/lib/domain-types";
 import { formatDate, formatRelative } from "@/lib/format";
 
 import { apiFetch } from "./client";
@@ -195,9 +195,8 @@ export function mapMachine(item: ApiMachine): Machine {
     id: item.id,
     name: item.name,
     code: item.code,
+    machineType: item.machine_type.replaceAll("_", " "),
     status,
-    utilization: status === "running" ? 82 : status === "idle" ? 16 : 0,
-    lastService: "Not recorded",
   };
 }
 
@@ -211,12 +210,6 @@ export function mapProductionLine(
     name: line.name,
     product: line.site ?? line.code,
     status: line.status === "active" ? "active" : line.status === "maintenance" ? "maintenance" : "inactive",
-    oee: lineMachines.length > 0 ? Math.round(
-      lineMachines.reduce((total, machine) => total + (machine.status === "running" ? 84 : 58), 0) /
-        lineMachines.length,
-    ) : 0,
-    output: lineMachines.length * 320,
-    target: Math.max(lineMachines.length * 360, 1),
     machines: lineMachines.map(mapMachine),
   };
 }

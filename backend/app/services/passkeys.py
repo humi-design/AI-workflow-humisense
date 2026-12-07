@@ -158,8 +158,7 @@ class PasskeyService:
             user_id=user.id.encode("utf-8"),
             user_display_name=user.full_name or user.email,
             exclude_credentials=[
-                PublicKeyCredentialDescriptor(id=_unb64url(item.credential_id))
-                for item in existing
+                PublicKeyCredentialDescriptor(id=_unb64url(item.credential_id)) for item in existing
             ],
             authenticator_selection=AuthenticatorSelectionCriteria(
                 resident_key=ResidentKeyRequirement.PREFERRED,
@@ -213,13 +212,9 @@ class PasskeyService:
             KeyError,
             TypeError,
         ) as exc:
-            raise BadRequestError(
-                "The passkey registration could not be verified."
-            ) from exc
+            raise BadRequestError("The passkey registration could not be verified.") from exc
         credential_id = _b64url(verified.credential_id)
-        if await self.credentials.get_for_user(
-            user_id=user.id, credential_id=credential_id
-        ):
+        if await self.credentials.get_for_user(user_id=user.id, credential_id=credential_id):
             raise ConflictError("This passkey is already registered.")
         transports = credential.get("response", {}).get("transports", [])
         item = await self.credentials.add(
@@ -338,9 +333,7 @@ class PasskeyService:
         raw_id = credential.get("id") or credential.get("rawId")
         if not isinstance(raw_id, str):
             raise BadRequestError("The passkey response is invalid.")
-        stored = await self.credentials.get_for_user(
-            user_id=user.id, credential_id=raw_id
-        )
+        stored = await self.credentials.get_for_user(user_id=user.id, credential_id=raw_id)
         if stored is None:
             raise UnauthorizedError("The passkey is not registered.")
         try:

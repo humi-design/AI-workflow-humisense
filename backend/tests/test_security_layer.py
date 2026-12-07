@@ -37,9 +37,7 @@ def _stepped_headers(client: TestClient, access: str) -> dict[str, str]:
     return {**_headers(access), "X-Step-Up-Token": _step_up(client, access)}
 
 
-async def _set_org_mfa_required(
-    db_session: AsyncSession, *, organization_id: str
-) -> None:
+async def _set_org_mfa_required(db_session: AsyncSession, *, organization_id: str) -> None:
     organization = await db_session.get(Organization, organization_id)
     assert organization is not None
     organization.mfa_required = True
@@ -167,9 +165,7 @@ async def test_organization_mfa_policy_blocks_non_enrolled_access(
 ) -> None:
     registered = _register(client, slug=f"policy-{uuid.uuid4().hex[:8]}")
     access = registered["access_token"]
-    await _set_org_mfa_required(
-        db_session, organization_id=registered["organization"]["id"]
-    )
+    await _set_org_mfa_required(db_session, organization_id=registered["organization"]["id"])
 
     blocked = client.get("/api/v1/work-items", headers=_headers(access))
     assert blocked.status_code == 403, blocked.text
@@ -205,9 +201,7 @@ async def test_platform_lifecycle_suspends_tenant_and_revokes_sessions(
     admin.is_superuser = True
     await db_session.commit()
 
-    listed = client.get(
-        "/api/v1/platform/organizations", headers=_headers(first["access_token"])
-    )
+    listed = client.get("/api/v1/platform/organizations", headers=_headers(first["access_token"]))
     assert listed.status_code == 200, listed.text
     assert len(listed.json()) == 2
 
@@ -219,9 +213,7 @@ async def test_platform_lifecycle_suspends_tenant_and_revokes_sessions(
     assert suspended.status_code == 200, suspended.text
     assert suspended.json()["status"] == "suspended"
 
-    blocked = client.get(
-        "/api/v1/auth/me", headers=_headers(second["access_token"])
-    )
+    blocked = client.get("/api/v1/auth/me", headers=_headers(second["access_token"]))
     assert blocked.status_code in {401, 403}
 
     history = client.get(
@@ -237,18 +229,19 @@ async def test_platform_lifecycle_suspends_tenant_and_revokes_sessions(
     assert non_admin.status_code in {401, 403}
 
 
-def test_session_revocation_revokes_only_the_target(
-    client: TestClient, settings: Settings
-) -> None:
+def test_session_revocation_revokes_only_the_target(client: TestClient, settings: Settings) -> None:
     registered = _register(client, slug=f"session-{uuid.uuid4().hex[:8]}")
     first_access = registered["access_token"]
     first_refresh = client.cookies.get(settings.refresh_cookie_name)
     assert first_refresh
 
-    second = client.post("/api/v1/auth/login", json={
-        "email": registered["user"]["email"],
-        "password": PASSWORD,
-    })
+    second = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": registered["user"]["email"],
+            "password": PASSWORD,
+        },
+    )
     assert second.status_code == 200, second.text
     second_access = second.json()["access_token"]
     second_session = second.json()["session_id"]
@@ -308,15 +301,11 @@ def test_email_settings_and_delivery_dashboard(
 ) -> None:
     registered = _register(client, slug=f"mailbox-{uuid.uuid4().hex[:8]}")
     access = registered["access_token"]
-    stats = client.get(
-        "/api/v1/organizations/current/email/stats", headers=_headers(access)
-    )
+    stats = client.get("/api/v1/organizations/current/email/stats", headers=_headers(access))
     assert stats.status_code == 200, stats.text
     assert stats.json()["total"] >= 1
 
-    outbox = client.get(
-        "/api/v1/organizations/current/email/outbox", headers=_headers(access)
-    )
+    outbox = client.get("/api/v1/organizations/current/email/outbox", headers=_headers(access))
     assert outbox.status_code == 200, outbox.text
     assert outbox.json()[0]["template"] == "verify_email"
 

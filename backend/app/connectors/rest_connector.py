@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import asyncio
-import ipaddress
 import json
-import socket
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin
 
 import httpx
 
@@ -24,16 +21,12 @@ from app.connectors.base import (
     SyncResult,
 )
 from app.connectors.config import RestConnectorConfig
+from app.connectors.transport import build_http_client, validate_outbound_url
 from app.core.errors import BadRequestError
 from app.models.enums import ConnectorType, WorkItemPriority
 
 _MAX_RESPONSE_BYTES = 5_000_000
 _REDIRECT_CODES = {301, 302, 303, 307, 308}
-_BLOCKED_HOSTS = {
-    "metadata.google.internal",
-    "metadata",
-    "instance-data",
-}
 
 
 def _dig(value: Any, path: str | None) -> Any:
@@ -84,49 +77,6 @@ def _priority(value: Any) -> WorkItemPriority:
         return WorkItemPriority.NORMAL
 
 
-async def _resolve(host: str, port: int | None) -> list[str]:
-    def lookup() -> list[str]:
-        infos = socket.getaddrinfo(host, port or 443, type=socket.SOCK_STREAM)
-        return [info[4][0] for info in infos]
-
-    return await asyncio.to_thread(lookup)
-
-
-async def validate_outbound_url(url: str, *, allow_private: bool) -> None:
-    """Reject URLs that could reach local services or cloud metadata."""
-    parsed = urlparse(url)
-    if parsed.scheme not in {"http", "https"}:
-        raise BadRequestError("The REST endpoint must use http or https.")
-    if parsed.username or parsed.password:
-        raise BadRequestError("Credentials must not be embedded in the URL.")
-    if not parsed.hostname:
-        raise BadRequestError("The REST endpoint must include a hostname.")
-    if parsed.hostname.lower() in _BLOCKED_HOSTS:
-        raise BadRequestError("The REST endpoint host is not allowed.")
-    port = parsed.port or (443 if parsed.scheme == "https" else 80)
-    try:
-        addresses = await _resolve(parsed.hostname, port)
-    except OSError as exc:
-        raise BadRequestError("The REST endpoint hostname could not be resolved.") from exc
-    for address in addresses:
-        ip = ipaddress.ip_address(address)
-        if ip == ipaddress.ip_address("169.254.169.254"):
-            raise BadRequestError("Cloud metadata endpoints are not allowed.")
-        if allow_private:
-            continue
-        if (
-            ip.is_private
-            or ip.is_loopback
-            or ip.is_link_local
-            or ip.is_multicast
-            or ip.is_reserved
-            or ip.is_unspecified
-        ):
-            raise BadRequestError(
-                "Private, loopback and link-local REST endpoints require an administrator policy."
-            )
-
-
 class RestConnector(ConnectorDefinition):
     key = "rest"
     connector_type = ConnectorType.REST
@@ -138,9 +88,12 @@ class RestConnector(ConnectorDefinition):
     supports_polling = True
     config_model = RestConnectorConfig
     status_note = (
-        "Operational for documented JSON endpoints. Private networks require the "
-        "server-side CONNECTOR_ALLOW_PRIVATE_NETWORKS policy."
+        "Operational for documented JSON endpoints. HTTPS is required by default. "
+        "Private networks and plain HTTP require explicit administrator policy."
     )
+
+    def __init__(self, *, transport: httpx.AsyncBaseTransport | None = None) -> None:
+        self._transport = transport
 
     def _config(self, context: ConnectorContext) -> RestConnectorConfig:
         return RestConnectorConfig.model_validate(context.config)
@@ -167,7 +120,13 @@ class RestConnector(ConnectorDefinition):
         params: dict[str, str],
     ) -> Any:
         url = urljoin(config.base_url.rstrip("/") + "/", config.path.lstrip("/"))
-        await validate_outbound_url(url, allow_private=context.allow_private_networks)
+        require_https = not context.allow_insecure_http
+        if self._transport is None:
+            await validate_outbound_url(
+                url,
+                allow_private=context.allow_private_networks,
+                require_https=require_https,
+            )
         auth = None
         if config.auth_type == "basic":
             username = context.credentials.get("username")
@@ -175,27 +134,44 @@ class RestConnector(ConnectorDefinition):
             if not username or password is None:
                 raise BadRequestError("The REST basic-auth credentials are missing.")
             auth = httpx.BasicAuth(username, password)
-        async with httpx.AsyncClient(
+        async with build_http_client(
+            allow_private=context.allow_private_networks,
+            require_https=require_https,
             timeout=config.timeout_seconds,
-            follow_redirects=False,
+            transport=self._transport,
         ) as client:
             current_url = url
+            origin = httpx.URL(url).copy_with(path="", query=b"", fragment="")
             for _ in range(4):
+                headers = self._headers(config, context)
+                if current_url != url:
+                    headers = {"Accept": "application/json", **config.headers}
+                    headers.pop("Authorization", None)
+                    headers.pop(config.api_key_header, None)
                 response = await client.request(
                     config.method,
                     current_url,
-                    params=params,
-                    headers=self._headers(config, context),
-                    auth=auth,
+                    params=params if current_url == url else None,
+                    headers=headers,
+                    auth=auth if current_url == url else None,
                 )
                 if response.status_code in _REDIRECT_CODES:
                     location = response.headers.get("location")
                     if not location:
                         raise BadRequestError("The REST endpoint returned an invalid redirect.")
-                    current_url = urljoin(current_url, location)
-                    await validate_outbound_url(
-                        current_url, allow_private=context.allow_private_networks
-                    )
+                    next_url = urljoin(current_url, location)
+                    next_origin = httpx.URL(next_url).copy_with(path="", query=b"", fragment="")
+                    if next_origin != origin:
+                        raise BadRequestError(
+                            "Cross-origin REST redirects are not allowed with credentials."
+                        )
+                    current_url = next_url
+                    if self._transport is None:
+                        await validate_outbound_url(
+                            current_url,
+                            allow_private=context.allow_private_networks,
+                            require_https=require_https,
+                        )
                     continue
                 if response.status_code >= 400:
                     raise BadRequestError(
@@ -221,9 +197,7 @@ class RestConnector(ConnectorDefinition):
         except Exception as exc:  # noqa: BLE001 - connector health must not raise
             return HealthResult(healthy=False, detail=str(exc))
 
-    async def fetch(
-        self, context: ConnectorContext, cursor: str | None = None
-    ) -> FetchResult:
+    async def fetch(self, context: ConnectorContext, cursor: str | None = None) -> FetchResult:
         config = self._config(context)
         records: list[RawRecord] = []
         next_cursor = cursor
@@ -257,18 +231,21 @@ class RestConnector(ConnectorDefinition):
                 break
         return FetchResult(records=records, cursor=str(next_cursor) if next_cursor else None)
 
-    async def synchronize(
-        self, context: ConnectorContext, cursor: str | None = None
-    ) -> SyncResult:
+    async def synchronize(self, context: ConnectorContext, cursor: str | None = None) -> SyncResult:
         result = await self.fetch(context, cursor)
         return SyncResult(records=result.records, cursor=result.cursor)
 
     def normalize(self, context: ConnectorContext, raw: RawRecord) -> NormalizedRecord:
         config = self._config(context)
         payload = raw.payload
-        record_id = raw.source_record_id or _dig(payload, config.id_field)
-        title = _dig(payload, config.title_field) or raw.event_type or config.event_type
-        description = _dig(payload, config.description_field)
+        field_map = config.field_map
+
+        def field(name: str, fallback: str) -> Any:
+            return _dig(payload, field_map.get(name) or fallback)
+
+        record_id = raw.source_record_id or field("id", config.id_field)
+        title = field("title", config.title_field) or raw.event_type or config.event_type
+        description = field("description", config.description_field)
         return NormalizedRecord(
             source=raw.source or config.source,
             source_record_id=str(record_id or "") or "unknown",
@@ -276,7 +253,9 @@ class RestConnector(ConnectorDefinition):
             occurred_at=raw.occurred_at or datetime.now(UTC),
             title=str(title)[:255],
             description=str(description) if description is not None else None,
-            priority=_priority(payload.get("priority")),
-            category=str(payload.get("category"))[:80] if payload.get("category") else None,
+            priority=_priority(field("priority", "priority")),
+            category=(
+                str(field("category", "category"))[:80] if field("category", "category") else None
+            ),
             payload=payload,
         )

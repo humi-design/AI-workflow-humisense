@@ -1,26 +1,20 @@
-import { Database, FlaskConical, Radio } from "lucide-react";
+import { Database, Radio } from "lucide-react";
 
 import type { DataSource } from "@/lib/hooks/use-workspace-data";
 import { cn } from "@/lib/utils";
 
 const SOURCE_META = {
-  demo: {
-    label: "Demo data",
-    description: "Illustrative UI data. It is not production data.",
-    icon: FlaskConical,
-    className: "border-warning/30 bg-warning/10 text-warning-foreground dark:text-warning",
-  },
   live: {
     label: "Live API",
     description: "Data is coming from the authenticated Humisense API.",
     icon: Radio,
     className: "border-success/30 bg-success/10 text-success",
   },
-  "demo-fallback": {
-    label: "Demo fallback",
-    description: "The live API did not respond. The shell is showing demo data.",
+  offline: {
+    label: "Not connected",
+    description: "Sign in to load tenant-scoped data from the Humisense API.",
     icon: Database,
-    className: "border-destructive/30 bg-destructive/10 text-destructive",
+    className: "border-border bg-muted/40 text-muted-foreground",
   },
 } as const;
 

@@ -6,21 +6,38 @@ import { PageHeader } from "@/components/shell/page-header";
 import { KeyValue, Panel, SectionHeading } from "@/components/shell/presentation";
 import { StatusIndicator } from "@/components/shell/status-indicator";
 import { Button } from "@/components/ui/button";
-import { companionPrompts } from "@/lib/demo-data";
-
-const TRACKING = [
-  { label: "Line 3 torque trend", detail: "Critical · 18 min ago", tone: "critical" as const },
-  { label: "AP-118 maintenance window", detail: "Approval · 12 min ago", tone: "warning" as const },
-  { label: "Compressor C sensor", detail: "ETA 15:00", tone: "info" as const },
-];
-
-const NEXT_MOVES = [
-  "Review the Line 3 containment plan before the shift handover.",
-  "Decide AP-118 so production can rebalance Press 02.",
-  "Assign the two packaging follow-ups from the night notes.",
-];
+import { useApprovals, useProduction, useWorkItems } from "@/lib/hooks/use-workspace-data";
+import { useAuth } from "@/providers/auth-provider";
 
 export function CompanionPage() {
+  const { session } = useAuth();
+  const work = useWorkItems();
+  const approvals = useApprovals();
+  const production = useProduction();
+  const pendingApprovals = approvals.data.filter((approval) => approval.status === "pending");
+  const openWork = work.data.filter((item) => !["completed", "cancelled", "rejected"].includes(item.status));
+  const tracking = [
+    ...production.data.anomalies.slice(0, 3).map((alert) => ({
+      label: alert.title,
+      detail: `${alert.severity} · ${alert.time}`,
+      tone: alert.severity === "critical" ? ("critical" as const) : ("warning" as const),
+    })),
+    ...pendingApprovals.slice(0, 2).map((approval) => ({
+      label: approval.title,
+      detail: `Approval · ${approval.age}`,
+      tone: "warning" as const,
+    })),
+  ].slice(0, 5);
+  const nextMoves = [
+    ...pendingApprovals.slice(0, 2).map(
+      (approval) => `Decide ${approval.code}: ${approval.title}.`,
+    ),
+    ...openWork
+      .filter((item) => item.priority === "urgent")
+      .slice(0, 2)
+      .map((item) => `Review ${item.code}: ${item.title}.`),
+  ].slice(0, 4);
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -31,10 +48,10 @@ export function CompanionPage() {
           <>
             <StatusIndicator tone="ai" label="Companion ready" />
             <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
-              Workspace: North River · Shift A
+              Workspace: {session?.organization?.name ?? "Current organization"}
             </span>
-            <span className="border border-warning/30 bg-warning/10 px-2 py-1 font-mono text-[9px] uppercase tracking-[0.1em] text-warning-foreground dark:text-warning">
-              Demo conversation
+            <span className="border border-success/30 bg-success/10 px-2 py-1 font-mono text-[9px] uppercase tracking-[0.1em] text-success">
+              Live model
             </span>
           </>
         }
@@ -60,8 +77,7 @@ export function CompanionPage() {
             </span>
           </div>
           <CompanionConversation
-            contextLabel="the North River workspace, today's queue and your open decisions"
-            suggestions={companionPrompts}
+            contextLabel={`${openWork.length} open work items, ${pendingApprovals.length} pending approvals and ${production.data.anomalies.length} anomalies`}
           />
         </Panel>
 
@@ -71,7 +87,12 @@ export function CompanionPage() {
               <SectionHeading title="What I'm tracking" description="Context carried between sessions." />
             </div>
             <div className="divide-y">
-              {TRACKING.map((item) => (
+              {tracking.length === 0 ? (
+                <p className="px-4 py-6 text-sm text-muted-foreground">
+                  Nothing is flagged for this workspace right now.
+                </p>
+              ) : null}
+              {tracking.map((item) => (
                 <div key={item.label} className="px-4 py-3">
                   <p className="text-sm font-medium">{item.label}</p>
                   <div className="mt-1.5 flex items-center gap-2">
@@ -88,7 +109,12 @@ export function CompanionPage() {
               <SectionHeading title="Suggested next moves" description="Small actions with a clear owner." />
             </div>
             <ul className="divide-y">
-              {NEXT_MOVES.map((move, index) => (
+              {nextMoves.length === 0 ? (
+                <li className="px-4 py-6 text-sm text-muted-foreground">
+                  No suggested action is waiting.
+                </li>
+              ) : null}
+              {nextMoves.map((move, index) => (
                 <li key={move} className="flex gap-3 px-4 py-3">
                   <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center border font-mono text-[9px] text-muted-foreground">
                     {index + 1}
@@ -105,7 +131,7 @@ export function CompanionPage() {
             </div>
             <dl className="grid grid-cols-2 gap-4 px-4 py-4">
               <KeyValue label="Scope">Personal</KeyValue>
-              <KeyValue label="Tenant">North River</KeyValue>
+              <KeyValue label="Tenant">{session?.organization?.name ?? "Current organization"}</KeyValue>
               <KeyValue label="Retention">90 days</KeyValue>
               <KeyValue label="Model">Provider-neutral</KeyValue>
             </dl>
@@ -117,7 +143,7 @@ export function CompanionPage() {
 
           <div className="flex items-center gap-2 px-1 text-[10px] text-muted-foreground">
             <Clock3 className="size-3" aria-hidden="true" />
-            Last synced just now
+            Live workspace data
             <CircleCheck className="ml-auto size-3 text-success" aria-hidden="true" />
           </div>
         </div>

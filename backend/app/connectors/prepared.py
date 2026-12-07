@@ -47,9 +47,7 @@ class PreparedConnector(ConnectorDefinition):
         )
 
     async def fetch(self, context: ConnectorContext, cursor: str | None = None):
-        raise NotImplementedFeatureError(
-            f"{self.display_name} fetching is not implemented yet."
-        )
+        raise NotImplementedFeatureError(f"{self.display_name} fetching is not implemented yet.")
 
     async def receive(
         self,

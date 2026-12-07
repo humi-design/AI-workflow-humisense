@@ -51,18 +51,14 @@ class RateLimiter:
             return
         now = utcnow()
         key_hash = _key_hash(f"{action}:{key}")
-        blocked = await self.repo.get_active_block(
-            action=action, key_hash=key_hash, now=now
-        )
+        blocked = await self.repo.get_active_block(action=action, key_hash=key_hash, now=now)
         if blocked is not None:
             raise RateLimitedError(max(1, int((blocked - now).total_seconds())))
         window_start = datetime.fromtimestamp(
             int(now.timestamp() // (window_minutes * 60)) * (window_minutes * 60),
             tz=UTC,
         ).replace(tzinfo=None)
-        blocked_until = (
-            now + timedelta(minutes=lockout_minutes) if lockout_minutes > 0 else None
-        )
+        blocked_until = now + timedelta(minutes=lockout_minutes) if lockout_minutes > 0 else None
         count, current_block = await self.repo.consume(
             action=action,
             key_hash=key_hash,

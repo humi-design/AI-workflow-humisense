@@ -56,8 +56,7 @@ CSV_MEDIA_TYPES = {
 )
 async def connector_catalog(registry: ConnectorRegistryDep) -> list[ConnectorCatalogRead]:
     return [
-        ConnectorCatalogRead.model_validate(definition.info())
-        for definition in registry.catalog()
+        ConnectorCatalogRead.model_validate(definition.info()) for definition in registry.catalog()
     ]
 
 

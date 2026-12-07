@@ -199,6 +199,7 @@ def test_rest_connector_fetches_and_normalizes_local_json() -> None:
                 "event_type": "rest.record",
             },
             allow_private_networks=True,
+            allow_insecure_http=True,
         )
         result = asyncio.run(connector.fetch(context))
         assert len(result.records) == 1

@@ -64,9 +64,7 @@ async def ingest_source_event(
     return SourceEventRead.model_validate(event)
 
 
-@router.get(
-    "/source-events", response_model=list[SourceEventRead], summary="List source events"
-)
+@router.get("/source-events", response_model=list[SourceEventRead], summary="List source events")
 async def list_source_events(
     principal: PrincipalDep,
     session: DbSessionDep,

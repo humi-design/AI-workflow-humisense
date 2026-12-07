@@ -70,8 +70,7 @@ export function AppShell() {
     return {
       id: session.organization.id,
       name: session.organization.name,
-      site: session.organization.slug,
-      plan: "Enterprise",
+      slug: session.organization.slug,
     };
   }, [session]);
 
@@ -80,8 +79,7 @@ export function AppShell() {
     return session.memberships.map((membership) => ({
       id: membership.organization_id,
       name: membership.organization_name || membership.organization_slug,
-      site: membership.organization_slug,
-      plan: membership.organization_id === session.organization.id ? "Current" : "Member",
+      slug: membership.organization_slug,
     }));
   }, [session]);
 
@@ -94,7 +92,7 @@ export function AppShell() {
 
   const value = useMemo(
     () => ({
-      organization: organization ?? { id: "", name: "", site: "", plan: "" },
+      organization: organization ?? { id: "", name: "", slug: "" },
       organizations,
       setOrganization,
       openSearch: () => setSearchOpen(true),

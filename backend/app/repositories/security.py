@@ -208,9 +208,7 @@ class WebAuthnCredentialRepository:
         )
         return list((await self.session.execute(stmt)).scalars().all())
 
-    async def get_for_user(
-        self, *, user_id: str, credential_id: str
-    ) -> WebAuthnCredential | None:
+    async def get_for_user(self, *, user_id: str, credential_id: str) -> WebAuthnCredential | None:
         stmt = select(WebAuthnCredential).where(
             WebAuthnCredential.user_id == user_id,
             WebAuthnCredential.credential_id == credential_id,
@@ -241,8 +239,6 @@ class WebAuthnChallengeRepository:
 
     async def get_for_update(self, challenge_id: str) -> WebAuthnChallenge | None:
         stmt = (
-            select(WebAuthnChallenge)
-            .where(WebAuthnChallenge.id == challenge_id)
-            .with_for_update()
+            select(WebAuthnChallenge).where(WebAuthnChallenge.id == challenge_id).with_for_update()
         )
         return (await self.session.execute(stmt)).scalar_one_or_none()

@@ -46,9 +46,7 @@ class ConnectorRun(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     connector_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("connectors.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    run_type: Mapped[ConnectorRunType] = mapped_column(
-        enum_type(ConnectorRunType), nullable=False
-    )
+    run_type: Mapped[ConnectorRunType] = mapped_column(enum_type(ConnectorRunType), nullable=False)
     status: Mapped[ConnectorRunStatus] = mapped_column(
         enum_type(ConnectorRunStatus),
         nullable=False,

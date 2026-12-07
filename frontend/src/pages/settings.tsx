@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   Bell,
   Building2,
@@ -9,12 +9,14 @@ import {
   Moon,
   PlugZap,
   ShieldCheck,
+  Sparkles,
   Sun,
   UsersRound,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useShell } from "@/components/layout/shell-context";
+import { AiPanel } from "@/components/settings/ai-panel";
 import { EmailPanel } from "@/components/settings/email-panel";
 import { MembersPanel } from "@/components/settings/members-panel";
 import { PlatformPanel } from "@/components/settings/platform-panel";
@@ -25,6 +27,7 @@ import { SourceBadge } from "@/components/shell/source-badge";
 import { StatusIndicator } from "@/components/shell/status-indicator";
 import { Button } from "@/components/ui/button";
 import { SystemStatusCard } from "@/components/system-status-card";
+import { updateCurrentOrganization } from "@/lib/api/auth";
 import { fetchConnectors } from "@/lib/api/connectors";
 import { fetchHealthSummary, fetchServiceMeta, systemKeys } from "@/lib/api/health";
 import { getAccessToken } from "@/lib/api/session";
@@ -39,6 +42,7 @@ type SettingsTab =
   | "security"
   | "email"
   | "connections"
+  | "ai"
   | "notifications"
   | "appearance"
   | "platform";
@@ -49,18 +53,13 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: typeof Building2 }> = 
   { id: "security", label: "Security", icon: ShieldCheck },
   { id: "email", label: "Email & branding", icon: Mail },
   { id: "connections", label: "Connections", icon: PlugZap },
+  { id: "ai", label: "AI providers", icon: Sparkles },
   { id: "notifications", label: "Notifications", icon: Bell },
   { id: "appearance", label: "Appearance", icon: MonitorCog },
   { id: "platform", label: "Platform", icon: Database },
 ];
 
-const CONNECTIONS = [
-  { id: "c_1", name: "Line 3 OPC-UA gateway", type: "OPC-UA", status: "active", lastSync: "18 sec ago", detail: "Torque, vibration and cycle signals" },
-  { id: "c_2", name: "Plant MQTT broker", type: "MQTT", status: "active", lastSync: "4 sec ago", detail: "Asset telemetry and edge events" },
-  { id: "c_3", name: "ERP work orders", type: "REST", status: "active", lastSync: "6 min ago", detail: "Maintenance and production orders" },
-  { id: "c_4", name: "Quality mailbox", type: "Email", status: "active", lastSync: "12 min ago", detail: "Supplier documents and customer care" },
-  { id: "c_5", name: "Compressor historian", type: "OPC-UA", status: "error", lastSync: "22 min ago", detail: "Waiting for spare sensor" },
-];
+
 
 function Toggle({
   checked,
@@ -101,16 +100,27 @@ function Toggle({
 
 export function SettingsPage() {
   const { organization } = useShell();
-  const { session } = useAuth();
+  const { session, me } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [active, setActive] = useState<SettingsTab>("organization");
   const [saved, setSaved] = useState(false);
-  const [notifications, setNotifications] = useState({
-    approvals: true,
-    critical: true,
-    mentions: true,
-    digest: false,
+  const [orgName, setOrgName] = useState(session?.organization.name ?? "");
+  const [notifications, setNotifications] = useState<{
+    approvals: boolean;
+    critical: boolean;
+    mentions: boolean;
+    digest: boolean;
+  }>(() => {
+    const fallback = { approvals: true, critical: true, mentions: true, digest: false };
+    try {
+      return { ...fallback, ...JSON.parse(localStorage.getItem("humisense.notifications") ?? "{}") };
+    } catch {
+      return fallback;
+    }
   });
+  useEffect(() => {
+    setOrgName(session?.organization.name ?? "");
+  }, [session?.organization.name]);
   const healthQuery = useQuery({
     queryKey: systemKeys.health,
     queryFn: fetchHealthSummary,
@@ -142,14 +152,18 @@ export function SettingsPage() {
         ? "Credentials stored encrypted at rest."
         : "No credentials configured."),
   }));
-  const connections = token ? (liveConnections ?? []) : CONNECTIONS;
-  const connectionsSource = token
-    ? connectorsQuery.isError
-      ? "demo-fallback"
-      : "live"
-    : "demo";
-
-  const save = () => {
+  const connections = liveConnections ?? [];
+  const connectionsSource = connectorsQuery.isError ? "offline" : "live";
+  const updateOrganization = useMutation({
+    mutationFn: () => updateCurrentOrganization({ name: orgName.trim() }),
+    onSuccess: async () => {
+      await me();
+      setSaved(true);
+      window.setTimeout(() => setSaved(false), 2500);
+    },
+  });
+  const saveNotifications = () => {
+    localStorage.setItem("humisense.notifications", JSON.stringify(notifications));
     setSaved(true);
     window.setTimeout(() => setSaved(false), 2500);
   };
@@ -164,7 +178,7 @@ export function SettingsPage() {
           <>
             <StatusIndicator tone="ok" label="Tenant scoped" />
             <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
-              {organization.name} · {organization.plan}
+              {organization.name} · {organization.slug}
             </span>
           </>
         }
@@ -172,7 +186,7 @@ export function SettingsPage() {
           saved ? (
             <span className="flex items-center gap-2 border border-success/25 bg-success/5 px-3 py-2 text-xs text-success">
               <Check className="size-3.5" aria-hidden="true" />
-              Demo settings saved
+              Settings saved
             </span>
           ) : null
         }
@@ -207,26 +221,32 @@ export function SettingsPage() {
               <div className="grid gap-5 px-4 py-5 sm:grid-cols-2 sm:px-5">
                 <label className="block">
                   <span className="eyebrow text-muted-foreground">Display name</span>
-                  <input defaultValue={organization.name} className="mt-2 h-10 w-full border bg-background px-3 text-sm outline-none focus:border-primary" />
+                  <input value={orgName} onChange={(event) => setOrgName(event.target.value)} maxLength={160} className="mt-2 h-10 w-full border bg-background px-3 text-sm outline-none focus:border-primary" />
                 </label>
                 <label className="block">
-                  <span className="eyebrow text-muted-foreground">Primary site</span>
-                  <input defaultValue={organization.site} className="mt-2 h-10 w-full border bg-background px-3 text-sm outline-none focus:border-primary" />
+                  <span className="eyebrow text-muted-foreground">Slug</span>
+                  <input value={organization.slug} readOnly className="mt-2 h-10 w-full border bg-muted/40 px-3 font-mono text-[11px] text-muted-foreground outline-none" />
                 </label>
                 <label className="block">
-                  <span className="eyebrow text-muted-foreground">Plan</span>
-                  <input defaultValue={organization.plan} readOnly className="mt-2 h-10 w-full border bg-muted/40 px-3 text-sm text-muted-foreground outline-none" />
+                  <span className="eyebrow text-muted-foreground">Status</span>
+                  <input value={session?.organization.status ?? ""} readOnly className="mt-2 h-10 w-full border bg-muted/40 px-3 text-sm capitalize text-muted-foreground outline-none" />
                 </label>
                 <label className="block">
                   <span className="eyebrow text-muted-foreground">Organization ID</span>
-                  <input defaultValue={organization.id} readOnly className="mt-2 h-10 w-full border bg-muted/40 px-3 font-mono text-[11px] text-muted-foreground outline-none" />
+                  <input value={organization.id} readOnly className="mt-2 h-10 w-full border bg-muted/40 px-3 font-mono text-[11px] text-muted-foreground outline-none" />
                 </label>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-4 sm:px-5">
                 <p className="text-[11px] leading-5 text-muted-foreground">
-                  Organization identity is derived from your session. These fields are illustrative in the shell.
+                  {updateOrganization.isError
+                    ? updateOrganization.error instanceof Error
+                      ? updateOrganization.error.message
+                      : "The organization could not be updated."
+                    : "Name changes are saved to the tenant and recorded in the audit trail."}
                 </p>
-                <Button onClick={save}>Save changes</Button>
+                <Button onClick={() => updateOrganization.mutate()} disabled={!orgName.trim() || updateOrganization.isPending}>
+                  Save changes
+                </Button>
               </div>
             </Panel>
           ) : null}
@@ -278,10 +298,12 @@ export function SettingsPage() {
             </Panel>
           ) : null}
 
+          {active === "ai" ? <AiPanel /> : null}
+
           {active === "notifications" ? (
             <Panel>
               <div className="border-b px-4 py-4 sm:px-5">
-                <SectionHeading title="Notifications" description="What reaches you, and when." />
+                <SectionHeading title="Notifications" description="What reaches you, and when. Preferences are stored in this browser." />
               </div>
               <div className="px-4 sm:px-5">
                 <Toggle
@@ -310,7 +332,7 @@ export function SettingsPage() {
                 />
               </div>
               <div className="flex justify-end border-t px-4 py-4 sm:px-5">
-                <Button onClick={save}>Save preferences</Button>
+                <Button onClick={saveNotifications}>Save preferences</Button>
               </div>
             </Panel>
           ) : null}
@@ -365,7 +387,7 @@ export function SettingsPage() {
               <Panel>
                 <div className="flex items-center justify-between gap-3 border-b px-4 py-4 sm:px-5">
                   <SectionHeading title="Data boundary" description="Where the shell gets its data." />
-                  <SourceBadge source="demo" />
+                  <SourceBadge source={session ? "live" : "offline"} />
                 </div>
                 <dl className="grid gap-4 px-4 py-5 sm:grid-cols-2 sm:px-5">
                   <div>
@@ -386,8 +408,8 @@ export function SettingsPage() {
                   </div>
                 </dl>
                 <p className="border-t px-4 py-3 text-[11px] leading-5 text-muted-foreground sm:px-5">
-                  Domain screens use live API data when a session token is present. Without one, they
-                  use explicitly labelled demo fixtures. Health and meta are always read from the API.
+                  Domain screens use live tenant-scoped API data. There are no demo fixtures. Health and
+                  meta are always read from the API.
                 </p>
               </Panel>
             </div>

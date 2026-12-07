@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 
 from app.api.v1.endpoints import (
+    ai,
     auth,
     collaboration,
     connectors,
@@ -13,7 +14,9 @@ from app.api.v1.endpoints import (
     industrial,
     integrations,
     meta,
+    ml,
     operations,
+    operations_platform,
     organizations,
     people,
     platform,
@@ -36,4 +39,7 @@ api_router.include_router(integrations.router)
 api_router.include_router(industrial.router)
 api_router.include_router(collaboration.router)
 api_router.include_router(operations.router)
+api_router.include_router(operations_platform.router)
+api_router.include_router(ai.router)
+api_router.include_router(ml.router)
 api_router.include_router(platform.router)

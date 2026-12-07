@@ -121,9 +121,7 @@ class AuthService:
         self.mfa_credentials = UserMfaRepository(session)
         self.recovery_codes = RecoveryCodeRepository(session)
         self.mfa_cipher = SensitiveDataCipher.from_settings(settings, domain="mfa-secret")
-        self.smtp_cipher = SensitiveDataCipher.from_settings(
-            settings, domain="organization-smtp"
-        )
+        self.smtp_cipher = SensitiveDataCipher.from_settings(settings, domain="organization-smtp")
         self.audit = AuditService(session)
         self.email = EmailService(session, settings=settings)
         self.limiter = RateLimiter(session, settings=settings)
@@ -231,10 +229,7 @@ class AuthService:
                     membership = await self.memberships.get_by_org_user(
                         organization_id=organization.id, user_id=user.id
                     )
-                    if (
-                        membership is not None
-                        and membership.status == MembershipStatus.ACTIVE
-                    ):
+                    if membership is not None and membership.status == MembershipStatus.ACTIVE:
                         candidates.append((user, organization))
         else:
             for user in await self.users.list_by_email_global(normalized):
@@ -243,10 +238,7 @@ class AuthService:
                     membership = await self.memberships.get_by_org_user(
                         organization_id=organization.id, user_id=user.id
                     )
-                    if (
-                        membership is not None
-                        and membership.status == MembershipStatus.ACTIVE
-                    ):
+                    if membership is not None and membership.status == MembershipStatus.ACTIVE:
                         candidates.append((user, organization))
 
         generic_failure = "The email or password is incorrect."
@@ -259,9 +251,7 @@ class AuthService:
 
         user, organization = candidates[0]
         if user.locked_until is not None and user.locked_until > utcnow():
-            await self._audit_login_failure(
-                user, ip_address, user_agent, "account_locked"
-            )
+            await self._audit_login_failure(user, ip_address, user_agent, "account_locked")
             raise UnauthorizedError(generic_failure)
         if not verify_password(password, user.hashed_password):
             await self._audit_login_failure(user, ip_address, user_agent)
@@ -280,9 +270,7 @@ class AuthService:
             organization_id=organization.id, user_id=user.id
         )
         if membership is None or membership.status != MembershipStatus.ACTIVE:
-            await self._audit_login_failure(
-                user, ip_address, user_agent, "inactive_membership"
-            )
+            await self._audit_login_failure(user, ip_address, user_agent, "inactive_membership")
             raise UnauthorizedError(generic_failure)
 
         await self.users.mark_login(user, when=utcnow())
@@ -377,9 +365,7 @@ class AuthService:
             ip_address=ip_address,
             user_agent=user_agent,
         )
-        issued.mfa_enrollment_required = bool(
-            getattr(organization, "mfa_required", False)
-        )
+        issued.mfa_enrollment_required = bool(getattr(organization, "mfa_required", False))
         return issued
 
     async def refresh(
@@ -395,9 +381,7 @@ class AuthService:
             limit=self.settings.refresh_ip_limit,
             window_minutes=self.settings.refresh_window_minutes,
         )
-        session = await self.sessions.get_by_hash(
-            hash_token(refresh_token), for_update=True
-        )
+        session = await self.sessions.get_by_hash(hash_token(refresh_token), for_update=True)
         if session is None:
             raise UnauthorizedError("The refresh token is invalid.")
         if session.status != AuthSessionStatus.ACTIVE:
@@ -570,9 +554,7 @@ class AuthService:
         )
         issued: list[tuple[User, str]] = []
         for user in await self.users.list_by_email_global(normalized):
-            recent = await self.email.recent_for_user(
-                template="password_reset", user_id=user.id
-            )
+            recent = await self.email.recent_for_user(template="password_reset", user_id=user.id)
             if recent is not None and recent.status != EmailOutboxStatus.FAILED:
                 continue
             raw = await self._create_password_reset(user, ip_address=ip_address)
@@ -631,9 +613,7 @@ class AuthService:
         )
         return user
 
-    async def request_email_verification(
-        self, *, user: User, ip_address: str | None = None
-    ) -> str:
+    async def request_email_verification(self, *, user: User, ip_address: str | None = None) -> str:
         await self.limiter.enforce(
             action="email-verification-user",
             key=user.id,
@@ -646,9 +626,7 @@ class AuthService:
             limit=self.settings.email_verification_limit,
             window_minutes=self.settings.email_verification_window_minutes,
         )
-        recent = await self.email.recent_for_user(
-            template="verify_email", user_id=user.id
-        )
+        recent = await self.email.recent_for_user(template="verify_email", user_id=user.id)
         if recent is not None and recent.status != EmailOutboxStatus.FAILED:
             return ""
         raw = await self._create_email_verification(user)
@@ -677,9 +655,7 @@ class AuthService:
         ip_address: str | None = None,
         user_agent: str | None = None,
     ) -> User:
-        record = await self.email_verifications.get_by_hash(
-            hash_token(token), for_update=True
-        )
+        record = await self.email_verifications.get_by_hash(hash_token(token), for_update=True)
         if record is None or record.verified_at is not None or record.expires_at <= utcnow():
             raise BadRequestError("The verification token is invalid or expired.")
         user = await self.users.get_global(record.user_id)
@@ -731,9 +707,7 @@ class AuthService:
         if values.get("mfa_required") is True:
             actor_mfa = await self.mfa_credentials.get_for_user(actor_user_id)
             if actor_mfa is None or not actor_mfa.enabled:
-                raise ForbiddenError(
-                    "Enroll in MFA before requiring it for the organization."
-                )
+                raise ForbiddenError("Enroll in MFA before requiring it for the organization.")
         for key, value in values.items():
             setattr(organization, key, value)
         await self.session.flush()
@@ -796,14 +770,10 @@ class AuthService:
     async def list_memberships(self, *, user_id: str) -> list[MembershipRead]:
         return await self._membership_reads(user_id)
 
-    async def list_organization_members(
-        self, *, organization_id: str
-    ) -> list[MembershipRead]:
+    async def list_organization_members(self, *, organization_id: str) -> list[MembershipRead]:
         return [
             await self._membership_read(member)
-            for member in await self.memberships.list_for_org(
-                organization_id=organization_id
-            )
+            for member in await self.memberships.list_for_org(organization_id=organization_id)
         ]
 
     async def _actor_role_slugs(self, *, organization_id: str, actor_user_id: str) -> set[str]:
@@ -826,8 +796,7 @@ class AuthService:
             organization_id=organization_id, user_id=actor_user_id
         )
         role_permissions = {
-            permission.code
-            for permission in await self.roles.list_permissions(role_id=role.id)
+            permission.code for permission in await self.roles.list_permissions(role_id=role.id)
         }
         if not role_permissions.issubset(actor_permissions):
             raise ForbiddenError("You cannot grant permissions you do not hold.")
@@ -928,9 +897,7 @@ class AuthService:
     ) -> tuple[InvitationRead, str]:
         role: Role | None = None
         if payload.role_id is not None:
-            role = await self.roles.get(
-                organization_id=organization_id, entity_id=payload.role_id
-            )
+            role = await self.roles.get(organization_id=organization_id, entity_id=payload.role_id)
             if role is None:
                 raise NotFoundError("The role was not found.")
             await self._assert_can_assign_role(
@@ -945,8 +912,7 @@ class AuthService:
                 email=payload.email.lower().strip(),
                 role_id=role.id if role else None,
                 token_hash=hash_token(raw),
-                expires_at=utcnow()
-                + timedelta(days=self.settings.invitation_ttl_days),
+                expires_at=utcnow() + timedelta(days=self.settings.invitation_ttl_days),
                 invited_by_user_id=invited_by_user_id,
             )
         )
@@ -983,9 +949,7 @@ class AuthService:
     async def list_invitations(self, *, organization_id: str) -> list[InvitationRead]:
         return [
             InvitationRead.model_validate(item)
-            for item in await self.invitations.list_for_org(
-                organization_id=organization_id
-            )
+            for item in await self.invitations.list_for_org(organization_id=organization_id)
         ]
 
     async def revoke_invitation(
@@ -1027,9 +991,7 @@ class AuthService:
             limit=self.settings.invitation_accept_ip_limit,
             window_minutes=self.settings.invitation_accept_window_minutes,
         )
-        invitation = await self.invitations.get_by_hash(
-            hash_token(payload.token), for_update=True
-        )
+        invitation = await self.invitations.get_by_hash(hash_token(payload.token), for_update=True)
         if (
             invitation is None
             or invitation.status != InvitationStatus.PENDING
@@ -1187,9 +1149,7 @@ class AuthService:
         )
         if (
             role.slug in {"owner", "admin", "superadmin"}
-            and await self.memberships.count_active_administrators(
-                organization_id=organization_id
-            )
+            and await self.memberships.count_active_administrators(organization_id=organization_id)
             <= 1
         ):
             raise ConflictError("The last active administrator role cannot be removed.")
@@ -1240,8 +1200,7 @@ class AuthService:
                 email=invitation.email,
                 role_id=invitation.role_id,
                 token_hash=hash_token(raw),
-                expires_at=utcnow()
-                + timedelta(days=self.settings.invitation_ttl_days),
+                expires_at=utcnow() + timedelta(days=self.settings.invitation_ttl_days),
                 invited_by_user_id=actor_user_id,
             )
         )
@@ -1309,17 +1268,13 @@ class AuthService:
         )
         return await self._membership_read(membership)
 
-    async def member_permissions(
-        self, *, organization_id: str, membership_id: str
-    ) -> list[str]:
+    async def member_permissions(self, *, organization_id: str, membership_id: str) -> list[str]:
         membership = await self.memberships.get(
             organization_id=organization_id, entity_id=membership_id
         )
         if membership is None:
             raise NotFoundError("The membership was not found.")
-        return sorted(
-            await self._permissions(organization_id, membership.user_id)
-        )
+        return sorted(await self._permissions(organization_id, membership.user_id))
 
     async def list_sessions(self, *, user_id: str) -> list[SessionRead]:
         return [
@@ -1544,17 +1499,13 @@ class AuthService:
             for member in await self.memberships.list_for_user(user_id)
         ]
 
-    async def _membership_read(
-        self, membership: OrganizationMembership
-    ) -> MembershipRead:
+    async def _membership_read(self, membership: OrganizationMembership) -> MembershipRead:
         roles = await self.assignments.list_roles_for_user(
             organization_id=membership.organization_id, user_id=membership.user_id
         )
         organization = await self.organizations.get_by_id(membership.organization_id)
         user = await self.users.get_global(membership.user_id)
-        permissions = await self._permissions(
-            membership.organization_id, membership.user_id
-        )
+        permissions = await self._permissions(membership.organization_id, membership.user_id)
         return MembershipRead(
             id=membership.id,
             organization_id=membership.organization_id,
@@ -1579,15 +1530,12 @@ class AuthService:
                 action="email_verification",
                 email=user.email,
                 token_hash=hash_token(raw),
-                expires_at=utcnow()
-                + timedelta(hours=self.settings.email_verification_ttl_hours),
+                expires_at=utcnow() + timedelta(hours=self.settings.email_verification_ttl_hours),
             )
         )
         return raw
 
-    async def _create_password_reset(
-        self, user: User, *, ip_address: str | None
-    ) -> str:
+    async def _create_password_reset(self, user: User, *, ip_address: str | None) -> str:
         await self.password_resets.invalidate_for_user(user.id)
         raw = create_refresh_token()
         await self.password_resets.add(
@@ -1596,8 +1544,7 @@ class AuthService:
                 organization_id=user.organization_id,
                 action="password_reset",
                 token_hash=hash_token(raw),
-                expires_at=utcnow()
-                + timedelta(minutes=self.settings.password_reset_ttl_minutes),
+                expires_at=utcnow() + timedelta(minutes=self.settings.password_reset_ttl_minutes),
                 requested_ip=ip_address,
             )
         )
@@ -1611,9 +1558,7 @@ class AuthService:
         reason: str = "invalid_credentials",
     ) -> None:
         if user is not None and reason == "invalid_credentials":
-            await self._record_failed_login(
-                user, ip_address=ip_address, user_agent=user_agent
-            )
+            await self._record_failed_login(user, ip_address=ip_address, user_agent=user_agent)
         await self.audit.record(
             organization_id=user.organization_id if user else None,
             action="auth.login.failed",
@@ -1642,9 +1587,7 @@ class AuthService:
         user.failed_login_count += 1
         user.last_failed_login_at = utcnow()
         if user.failed_login_count >= self.settings.login_account_limit:
-            exponent = max(
-                0, user.failed_login_count - self.settings.login_account_limit
-            )
+            exponent = max(0, user.failed_login_count - self.settings.login_account_limit)
             lock_minutes = min(
                 self.settings.login_lockout_minutes * (2**exponent),
                 self.settings.login_lockout_max_minutes,

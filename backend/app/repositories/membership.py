@@ -100,9 +100,7 @@ class InvitationRepository(BaseRepository[OrganizationInvitation]):
     async def get_by_hash(
         self, token_hash: str, *, for_update: bool = False
     ) -> OrganizationInvitation | None:
-        stmt = select(OrganizationInvitation).where(
-            OrganizationInvitation.token_hash == token_hash
-        )
+        stmt = select(OrganizationInvitation).where(OrganizationInvitation.token_hash == token_hash)
         if for_update:
             stmt = stmt.with_for_update()
         return (await self._session.execute(stmt)).scalar_one_or_none()

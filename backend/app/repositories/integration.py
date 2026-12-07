@@ -15,6 +15,13 @@ from app.repositories.base import BaseRepository, utcnow
 class ConnectorRepository(BaseRepository[Connector]):
     model = Connector
 
+    async def get_by_id_global(self, connector_id: str) -> Connector | None:
+        stmt = select(Connector).where(
+            Connector.id == connector_id,
+            Connector.deleted_at.is_(None),
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
     async def get_by_name(self, *, organization_id: str, name: str) -> Connector | None:
         stmt = select(Connector).where(
             *self._scoped_where(organization_id),

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from fastapi import APIRouter, Query, status
 
 from app.api.deps import DbSessionDep, PrincipalDep
@@ -19,6 +21,7 @@ from app.schemas.industrial import (
     RecommendationCreate,
     RecommendationRead,
     RecommendationUpdate,
+    SensorAggregateRead,
     SensorReadingCreate,
     SensorReadingRead,
 )
@@ -155,6 +158,29 @@ async def list_sensor_readings(
     return [SensorReadingRead.model_validate(item) for item in readings]
 
 
+@router.get(
+    "/industrial-tags/{tag_id}/aggregate",
+    response_model=list[SensorAggregateRead],
+    summary="Aggregate readings into fixed time buckets",
+)
+async def aggregate_sensor_readings(
+    tag_id: str,
+    principal: PrincipalDep,
+    session: DbSessionDep,
+    start: datetime = Query(...),
+    end: datetime = Query(...),
+    bucket_seconds: int = Query(default=300, ge=60, le=86400),
+) -> list[SensorAggregateRead]:
+    rows = await IndustrialService(session).aggregate_readings(
+        organization_id=principal.organization_id,
+        tag_id=tag_id,
+        start=start,
+        end=end,
+        bucket_seconds=bucket_seconds,
+    )
+    return [SensorAggregateRead(**row) for row in rows]
+
+
 @router.post(
     "/anomalies",
     response_model=AnomalyRead,
@@ -189,9 +215,7 @@ async def list_anomalies(
     return [AnomalyRead.model_validate(item) for item in anomalies]
 
 
-@router.patch(
-    "/anomalies/{anomaly_id}", response_model=AnomalyRead, summary="Update an anomaly"
-)
+@router.patch("/anomalies/{anomaly_id}", response_model=AnomalyRead, summary="Update an anomaly")
 async def update_anomaly(
     anomaly_id: str,
     payload: AnomalyUpdate,

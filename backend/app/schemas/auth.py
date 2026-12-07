@@ -12,9 +12,7 @@ from app.schemas.common import APIModel
 
 class RegisterRequest(APIModel):
     organization_name: str = Field(min_length=1, max_length=160)
-    organization_slug: str = Field(
-        min_length=2, max_length=80, pattern=r"^[a-z0-9][a-z0-9_-]*$"
-    )
+    organization_slug: str = Field(min_length=2, max_length=80, pattern=r"^[a-z0-9][a-z0-9_-]*$")
     email: EmailStr
     password: str = Field(min_length=10, max_length=256)
     full_name: str | None = Field(default=None, max_length=160)
@@ -71,9 +69,7 @@ class OrganizationUpdate(APIModel):
     name: str | None = Field(default=None, min_length=1, max_length=160)
     mfa_required: bool | None = None
     brand_name: str | None = Field(default=None, max_length=160)
-    brand_primary_color: str | None = Field(
-        default=None, pattern=r"^#[0-9a-fA-F]{6}$"
-    )
+    brand_primary_color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     brand_logo_url: str | None = Field(default=None, max_length=500)
 
 
@@ -89,9 +85,7 @@ class OrganizationEmailSettingsUpdate(APIModel):
     email_from_address: EmailStr | None = None
     email_from_name: str | None = Field(default=None, max_length=160)
     brand_name: str | None = Field(default=None, max_length=160)
-    brand_primary_color: str | None = Field(
-        default=None, pattern=r"^#[0-9a-fA-F]{6}$"
-    )
+    brand_primary_color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     brand_logo_url: str | None = Field(default=None, max_length=500)
 
 

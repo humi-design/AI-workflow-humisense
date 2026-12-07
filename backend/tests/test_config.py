@@ -133,9 +133,7 @@ def test_production_rejects_placeholder_database_password() -> None:
             debug=False,
             cors_origins=["https://app.humisense.test"],
             allowed_hosts=["api.humisense.test"],
-            database_url=(
-                "mysql+aiomysql://humisense:change-me@127.0.0.1:3306/humisense"
-            ),
+            database_url=("mysql+aiomysql://humisense:change-me@127.0.0.1:3306/humisense"),
         )
 
 

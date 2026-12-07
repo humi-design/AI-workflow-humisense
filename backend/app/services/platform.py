@@ -26,9 +26,7 @@ class PlatformService:
         self.audit = AuditService(session)
         self.events = SecurityEventService(session, settings=settings)
 
-    async def list_organizations(
-        self, *, limit: int = 100, offset: int = 0
-    ) -> list[Organization]:
+    async def list_organizations(self, *, limit: int = 100, offset: int = 0) -> list[Organization]:
         stmt = (
             select(Organization)
             .order_by(Organization.created_at.desc())
@@ -66,9 +64,7 @@ class PlatformService:
         previous = organization.status
         organization.status = target
         organization.is_active = target == OrganizationStatus.ACTIVE
-        organization.archived_at = (
-            utcnow() if target == OrganizationStatus.ARCHIVED else None
-        )
+        organization.archived_at = utcnow() if target == OrganizationStatus.ARCHIVED else None
         await self.session.flush()
         await self.lifecycle.add(
             OrganizationLifecycleEvent(
@@ -101,9 +97,7 @@ class PlatformService:
         )
         return organization
 
-    async def history(
-        self, *, organization_id: str
-    ) -> list[OrganizationLifecycleEvent]:
+    async def history(self, *, organization_id: str) -> list[OrganizationLifecycleEvent]:
         organization = await self.session.get(Organization, organization_id)
         if organization is None:
             raise NotFoundError("The organization was not found.")

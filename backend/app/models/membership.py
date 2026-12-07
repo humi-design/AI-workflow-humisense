@@ -24,12 +24,8 @@ from app.models.enums import InvitationStatus, MembershipStatus
 class OrganizationMembership(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "organization_memberships"
     __table_args__ = (
-        UniqueConstraint(
-            "organization_id", "user_id", name="uq_org_memberships_org_user"
-        ),
-        Index(
-            "ix_org_memberships_org_status", "organization_id", "status"
-        ),
+        UniqueConstraint("organization_id", "user_id", name="uq_org_memberships_org_user"),
+        Index("ix_org_memberships_org_status", "organization_id", "status"),
         Index("ix_org_memberships_user_status", "user_id", "status"),
     )
 
@@ -57,18 +53,14 @@ class OrganizationMembership(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     invited_by_user_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
-    metadata_json: Mapped[dict[str, Any]] = mapped_column(
-        JSON, nullable=False, default=dict
-    )
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
 
 
 class OrganizationInvitation(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "organization_invitations"
     __table_args__ = (
         UniqueConstraint("token_hash", name="uq_org_invitations_token_hash"),
-        Index(
-            "ix_org_invitations_org_status", "organization_id", "status"
-        ),
+        Index("ix_org_invitations_org_status", "organization_id", "status"),
         Index("ix_org_invitations_email_status", "email", "status"),
     )
 
@@ -97,6 +89,4 @@ class OrganizationInvitation(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    metadata_json: Mapped[dict[str, Any]] = mapped_column(
-        JSON, nullable=False, default=dict
-    )
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)

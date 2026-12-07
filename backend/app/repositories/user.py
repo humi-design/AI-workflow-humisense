@@ -29,11 +29,7 @@ class UserRepository(BaseRepository[User]):
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
     async def list_platform_admins(self) -> list[User]:
-        stmt = (
-            select(User)
-            .where(User.is_superuser.is_(True))
-            .order_by(User.email)
-        )
+        stmt = select(User).where(User.is_superuser.is_(True)).order_by(User.email)
         return list((await self._session.execute(stmt)).scalars().all())
 
     async def list_by_email_global(self, email: str) -> list[User]:

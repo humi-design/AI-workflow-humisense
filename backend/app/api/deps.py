@@ -112,7 +112,8 @@ async def get_principal(
             path = request.url.path
             enrollment_allowed = (
                 path.startswith("/api/v1/auth/mfa")
-                or path in {
+                or path
+                in {
                     "/api/v1/auth/me",
                     "/api/v1/auth/logout",
                     "/api/v1/auth/logout-all",

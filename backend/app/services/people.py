@@ -58,22 +58,16 @@ class PeopleService:
             organization_id=organization_id,
             department_id=payload.parent_department_id,
         )
-        return await self.departments.update(
-            department, payload.model_dump(exclude_unset=True)
-        )
+        return await self.departments.update(department, payload.model_dump(exclude_unset=True))
 
-    async def delete_department(
-        self, *, organization_id: str, department_id: str
-    ) -> None:
+    async def delete_department(self, *, organization_id: str, department_id: str) -> None:
         department = await self.get_department(
             organization_id=organization_id, department_id=department_id
         )
         department.is_active = False
         await self.session.flush()
 
-    async def get_department(
-        self, *, organization_id: str, department_id: str
-    ) -> Department:
+    async def get_department(self, *, organization_id: str, department_id: str) -> Department:
         department = await self.departments.get(
             organization_id=organization_id, entity_id=department_id
         )
@@ -81,12 +75,8 @@ class PeopleService:
             raise NotFoundError("The department was not found.")
         return department
 
-    async def create_employee(
-        self, *, organization_id: str, payload: EmployeeCreate
-    ) -> Employee:
-        await require_user(
-            self.session, organization_id=organization_id, user_id=payload.user_id
-        )
+    async def create_employee(self, *, organization_id: str, payload: EmployeeCreate) -> Employee:
+        await require_user(self.session, organization_id=organization_id, user_id=payload.user_id)
         await require_department(
             self.session,
             organization_id=organization_id,
@@ -97,9 +87,7 @@ class PeopleService:
             organization_id=organization_id,
             employee_id=payload.manager_employee_id,
         )
-        return await self.employees.create(
-            organization_id=organization_id, **payload.model_dump()
-        )
+        return await self.employees.create(organization_id=organization_id, **payload.model_dump())
 
     async def list_employees(
         self,
@@ -125,9 +113,7 @@ class PeopleService:
         employee_id: str,
         payload: EmployeeUpdate,
     ) -> Employee:
-        employee = await self.get_employee(
-            organization_id=organization_id, employee_id=employee_id
-        )
+        employee = await self.get_employee(organization_id=organization_id, employee_id=employee_id)
         values = payload.model_dump(exclude_unset=True)
         if "user_id" in values:
             await require_user(
@@ -149,19 +135,13 @@ class PeopleService:
             )
         return await self.employees.update(employee, values)
 
-    async def delete_employee(
-        self, *, organization_id: str, employee_id: str
-    ) -> None:
-        employee = await self.get_employee(
-            organization_id=organization_id, employee_id=employee_id
-        )
+    async def delete_employee(self, *, organization_id: str, employee_id: str) -> None:
+        employee = await self.get_employee(organization_id=organization_id, employee_id=employee_id)
         employee.is_active = False
         await self.employees.soft_delete(employee)
 
     async def get_employee(self, *, organization_id: str, employee_id: str) -> Employee:
-        employee = await self.employees.get(
-            organization_id=organization_id, entity_id=employee_id
-        )
+        employee = await self.employees.get(organization_id=organization_id, entity_id=employee_id)
         if employee is None:
             raise NotFoundError("The employee was not found.")
         return employee

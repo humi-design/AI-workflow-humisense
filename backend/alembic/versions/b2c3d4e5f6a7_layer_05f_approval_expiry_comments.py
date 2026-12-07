@@ -21,9 +21,7 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     op.add_column("approvals", sa.Column("expires_at", sa.DateTime(), nullable=True))
-    op.create_index(
-        op.f("ix_approvals_expires_at"), "approvals", ["expires_at"], unique=False
-    )
+    op.create_index(op.f("ix_approvals_expires_at"), "approvals", ["expires_at"], unique=False)
     op.create_table(
         "task_comments",
         sa.Column("organization_id", sa.String(length=36), nullable=False),
@@ -60,9 +58,7 @@ def upgrade() -> None:
         ["organization_id"],
         unique=False,
     )
-    op.create_index(
-        op.f("ix_task_comments_task_id"), "task_comments", ["task_id"], unique=False
-    )
+    op.create_index(op.f("ix_task_comments_task_id"), "task_comments", ["task_id"], unique=False)
     op.create_index(
         "ix_task_comments_org_task",
         "task_comments",

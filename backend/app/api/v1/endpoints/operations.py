@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Depends, Query, Response
 
-from app.api.deps import DbSessionDep, PrincipalDep
+from app.api.deps import DbSessionDep, PrincipalDep, require_permission
 from app.core.logging import get_request_id
 from app.models.enums import NotificationStatus
 from app.schemas.operations import AuditEventRead, NotificationRead, NotificationUpdate
 from app.services.operations import AuditService, NotificationService
+from app.services.permissions import AUDIT_READ
 
 router = APIRouter(tags=["operations"])
 
@@ -53,9 +54,16 @@ async def export_audit_events(
     )
 
 
-@router.get(
-    "/audit-events", response_model=list[AuditEventRead], summary="List audit events"
-)
+@router.get("/audit-events/verify", summary="Verify the audit hash chain")
+async def verify_audit_chain(
+    principal: PrincipalDep,
+    session: DbSessionDep,
+    _: object = Depends(require_permission(AUDIT_READ)),
+) -> dict[str, object]:
+    return await AuditService(session).verify_chain(organization_id=principal.organization_id)
+
+
+@router.get("/audit-events", response_model=list[AuditEventRead], summary="List audit events")
 async def list_audit_events(
     principal: PrincipalDep,
     session: DbSessionDep,

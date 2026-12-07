@@ -1,17 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import {
-  demoApprovals,
-  demoNotifications,
-  demoProductionLines,
-  demoWorkItems,
-  type Alert,
-  type Approval,
-  type Notification,
-  type ProductionLine,
-  type WorkItem,
-  type WorkItemPriority,
-} from "@/lib/demo-data";
+import type {
+  Alert,
+  Approval,
+  Notification,
+  ProductionLine,
+  WorkItem,
+  WorkItemPriority,
+} from "@/lib/domain-types";
 import {
   createWorkItem,
   decideApproval,
@@ -29,7 +25,7 @@ import {
 } from "@/lib/api/domain";
 import { getAccessToken } from "@/lib/api/session";
 
-export type DataSource = "demo" | "live" | "demo-fallback";
+export type DataSource = "live" | "offline";
 
 interface WorkspaceData<T> {
   data: T;
@@ -55,8 +51,8 @@ export function useWorkItems(): WorkspaceData<WorkItem[]> {
 
   if (!token) {
     return {
-      data: demoWorkItems,
-      source: "demo",
+      data: [],
+      source: "offline",
       isLoading: false,
       error: null,
       refetch: () => undefined,
@@ -64,8 +60,8 @@ export function useWorkItems(): WorkspaceData<WorkItem[]> {
   }
 
   return {
-    data: query.data ? query.data.map(mapWorkItem) : demoWorkItems,
-    source: query.data ? "live" : query.isLoading ? "demo" : "demo-fallback",
+    data: query.data ? query.data.map(mapWorkItem) : [],
+    source: "live",
     isLoading: query.isLoading,
     error: errorMessage(query.error),
     refetch: () => void query.refetch(),
@@ -83,8 +79,8 @@ export function useApprovals(): WorkspaceData<Approval[]> {
 
   if (!token) {
     return {
-      data: demoApprovals,
-      source: "demo",
+      data: [],
+      source: "offline",
       isLoading: false,
       error: null,
       refetch: () => undefined,
@@ -92,8 +88,8 @@ export function useApprovals(): WorkspaceData<Approval[]> {
   }
 
   return {
-    data: query.data ? query.data.map(mapApproval) : demoApprovals,
-    source: query.data ? "live" : query.isLoading ? "demo" : "demo-fallback",
+    data: query.data ? query.data.map(mapApproval) : [],
+    source: "live",
     isLoading: query.isLoading,
     error: errorMessage(query.error),
     refetch: () => void query.refetch(),
@@ -111,8 +107,8 @@ export function useNotifications(): WorkspaceData<Notification[]> {
 
   if (!token) {
     return {
-      data: demoNotifications,
-      source: "demo",
+      data: [],
+      source: "offline",
       isLoading: false,
       error: null,
       refetch: () => undefined,
@@ -120,8 +116,8 @@ export function useNotifications(): WorkspaceData<Notification[]> {
   }
 
   return {
-    data: query.data ? query.data.map(mapNotification) : demoNotifications,
-    source: query.data ? "live" : query.isLoading ? "demo" : "demo-fallback",
+    data: query.data ? query.data.map(mapNotification) : [],
+    source: "live",
     isLoading: query.isLoading,
     error: errorMessage(query.error),
     refetch: () => void query.refetch(),
@@ -152,8 +148,8 @@ export function useProduction(): WorkspaceData<{
 
   if (!token) {
     return {
-      data: { lines: demoProductionLines, anomalies: [] },
-      source: "demo",
+      data: { lines: [], anomalies: [] },
+      source: "offline",
       isLoading: false,
       error: null,
       refetch: () => undefined,
@@ -161,8 +157,8 @@ export function useProduction(): WorkspaceData<{
   }
 
   return {
-    data: query.data ?? { lines: demoProductionLines, anomalies: [] },
-    source: query.data ? "live" : query.isLoading ? "demo" : "demo-fallback",
+    data: query.data ?? { lines: [], anomalies: [] },
+    source: "live",
     isLoading: query.isLoading,
     error: errorMessage(query.error),
     refetch: () => void query.refetch(),
