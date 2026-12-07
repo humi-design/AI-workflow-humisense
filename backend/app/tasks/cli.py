@@ -53,6 +53,10 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=["normal", "drift", "missing", "poor_quality", "outlier", "mixed"],
     )
     canary_parser.add_argument("--history-hours", type=int, default=6)
+    subparsers.add_parser(
+        "sync-permissions",
+        help="Add new permissions and refresh default roles for every organization",
+    )
     return parser
 
 
@@ -112,6 +116,35 @@ async def _rate_limits(action: str, scope: str, settings: Settings) -> int:
                 await session.commit()
                 print(f"cleared rate-limit buckets for {scope}")
             return 0
+    finally:
+        await database.dispose()
+
+
+async def _sync_permissions(settings: Settings) -> int:
+    from sqlalchemy import select
+
+    from app.models.organization import Organization
+    from app.services.permissions import ensure_default_roles
+
+    database = Database(
+        settings.database_url,
+        echo=settings.db_echo,
+        pool_size=settings.db_pool_size,
+        max_overflow=settings.db_max_overflow,
+        pool_recycle_seconds=settings.db_pool_recycle_seconds,
+        connect_timeout_seconds=settings.db_connect_timeout_seconds,
+    )
+    try:
+        async with database.session_factory()() as session:
+            organization_ids = list((await session.execute(select(Organization.id))).scalars())
+            for organization_id in organization_ids:
+                await ensure_default_roles(session, organization_id=organization_id)
+            await session.commit()
+        print(f"refreshed default roles for {len(organization_ids)} organization(s)")
+        return 0
+    except Exception:
+        logger.exception("permission_sync_failed")
+        return 1
     finally:
         await database.dispose()
 
@@ -299,6 +332,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return asyncio.run(_seed_demo(args.reset, settings))
     if args.command == "seed-canary":
         return asyncio.run(_seed_canary(args.scenario, args.history_hours, settings))
+    if args.command == "sync-permissions":
+        return asyncio.run(_sync_permissions(settings))
     return asyncio.run(_execute(args.name, settings))
 
 

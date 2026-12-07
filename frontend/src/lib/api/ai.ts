@@ -1,7 +1,7 @@
 import { apiFetch } from "./client";
 import { getAuthHeaders } from "./session";
 
-export type LlmProviderName = "openai" | "anthropic" | "groq";
+export type LlmProviderName = "openai" | "anthropic" | "groq" | "gemini";
 
 export interface LlmProvider {
   id: string;

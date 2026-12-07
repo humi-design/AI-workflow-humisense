@@ -439,3 +439,19 @@ Unauthenticated /api/v1/ml/overview returns 401
 Known blockers: no labelled industrial validation set for anomaly precision or
 supervised classification; no live customer historian or cPanel deployment was
 used for this layer.
+
+## Layer 07 — Industrial Copilot (2026-12-07)
+
+Implemented an evidence-grounded industrial decision-support surface. Python
+resolves tenant scope, intent, time windows, facts and calculations before an
+optional provider call. Evidence records preserve provenance, quality, synthetic
+flags and limitations; missing sources are reported as `no_data` or
+`unavailable`. LLM output is schema-validated and cited evidence IDs are filtered
+to the retrieved set, with a deterministic fallback when no provider is
+configured.
+
+Actions are drafts. Submission creates a task and an existing approval; approval
+requires a different user with `approval.decide`; editing cancels the old
+approval. External email/Teams delivery remains unsupported until a connector is
+approved. Added knowledge ingestion with PDF/DOCX extraction, Gemini support,
+migration `f3c4d5e6a7b8`, permissions, CLI sync, API and `/copilot` UI.

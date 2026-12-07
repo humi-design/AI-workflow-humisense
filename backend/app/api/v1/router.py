@@ -10,6 +10,7 @@ from app.api.v1.endpoints import (
     canary,
     collaboration,
     connectors,
+    copilot,
     health,
     identity,
     industrial,
@@ -41,6 +42,7 @@ api_router.include_router(webhooks.router)
 api_router.include_router(integrations.router)
 api_router.include_router(industrial.router)
 api_router.include_router(collaboration.router)
+api_router.include_router(copilot.router)
 api_router.include_router(operations.router)
 api_router.include_router(operations_platform.router)
 api_router.include_router(ai.router)

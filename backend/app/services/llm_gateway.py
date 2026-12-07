@@ -12,14 +12,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.core.errors import AppError, ConfigurationError, NotFoundError
 from app.llm.base import LLMProvider, LLMProviderError, LLMRequest, LLMResponse
-from app.llm.providers import AnthropicProvider, GroqProvider, OpenAIProvider
+from app.llm.providers import AnthropicProvider, GeminiProvider, GroqProvider, OpenAIProvider
 from app.models.platform import LLMProviderConfig, LLMUsageEvent
 from app.repositories.platform import LLMProviderConfigRepository, LLMUsageRepository
 from app.security.credentials import CredentialCipher
 
 logger = logging.getLogger(__name__)
 
-_PROVIDER_TYPES = {"openai", "anthropic", "groq"}
+_PROVIDER_TYPES = {"openai", "anthropic", "groq", "gemini"}
 
 
 class QuotaExceededError(AppError):
@@ -47,6 +47,8 @@ def _provider(record: LLMProviderConfig, settings: Settings) -> LLMProvider:
         return AnthropicProvider(**kwargs)
     if record.provider == "groq":
         return GroqProvider(**kwargs)
+    if record.provider == "gemini":
+        return GeminiProvider(**kwargs)
     raise ConfigurationError("The selected LLM provider is not supported.")
 
 

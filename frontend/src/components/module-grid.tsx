@@ -17,7 +17,7 @@ const MODULE_INFO: Record<string, ModuleInfo> = {
   security: { label: "Security", description: "Password hashing, JWT primitives and tenant context." },
   connectors: { label: "Connectors", description: "Adapters for OPC-UA, MQTT, ERP and historians." },
   intelligence: { label: "Intelligence", description: "Domain engines that turn signals into insights." },
-  llm: { label: "LLM", description: "Provider-independent OpenAI, Claude and Groq gateway." },
+  llm: { label: "LLM", description: "Provider-independent OpenAI, Claude, Groq and Gemini gateway." },
   ml: { label: "ML", description: "pandas, NumPy and scikit-learn model runtime." },
   agents: { label: "Agents", description: "Agent specifications and execution runtime." },
   workflows: { label: "Workflows", description: "Durable multi-step orchestration definitions." },

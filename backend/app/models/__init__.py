@@ -25,6 +25,13 @@ from app.models.canary import (
     CanaryTag,
 )
 from app.models.collaboration import Conversation, Document, KnowledgeRecord, Message
+from app.models.copilot import (
+    CopilotAction,
+    CopilotEvidence,
+    CopilotInvestigation,
+    CopilotKnowledgeLink,
+    CopilotRecommendation,
+)
 from app.models.email import EmailDeliveryLog, EmailOutbox
 from app.models.identity import Permission, Role, RolePermission, UserRole
 from app.models.industrial import (
@@ -106,6 +113,11 @@ __all__ = [
     "ConnectorQuarantine",
     "ConnectorRun",
     "Conversation",
+    "CopilotAction",
+    "CopilotEvidence",
+    "CopilotInvestigation",
+    "CopilotKnowledgeLink",
+    "CopilotRecommendation",
     "Department",
     "Document",
     "EmailDeliveryLog",

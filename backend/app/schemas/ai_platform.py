@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 
 class LLMProviderCreate(BaseModel):
-    provider: Literal["openai", "anthropic", "groq"]
+    provider: Literal["openai", "anthropic", "groq", "gemini"]
     model: str = Field(min_length=1, max_length=160)
     api_key: str | None = Field(default=None, max_length=500)
     base_url: str | None = Field(default=None, max_length=500)
@@ -58,7 +58,7 @@ class AgentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     description: str = Field(default="", max_length=2000)
     system_prompt: str = Field(min_length=1, max_length=20000)
-    provider: Literal["openai", "anthropic", "groq"] | None = None
+    provider: Literal["openai", "anthropic", "groq", "gemini"] | None = None
     model: str | None = Field(default=None, max_length=160)
     allowed_tools: list[str] = Field(default_factory=list, max_length=30)
     denied_tools: list[str] = Field(default_factory=list, max_length=30)

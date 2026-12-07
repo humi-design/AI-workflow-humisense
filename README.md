@@ -19,8 +19,10 @@ Business, ERP, CRM, custom manufacturing, OPC-UA and MQTT adapters are
 implemented. The provider-independent LLM gateway, tenant-scoped agent runtime,
 workflow orchestration with approval gates, statistical ML pipeline, the Layer 06 ML
 intelligence engine (data-quality assessment, anomaly detection, forecasting,
-drift, findings and a checksum-verified model registry), retention policies,
-alert rules and Prometheus metrics are operational. A labelled demo
+drift, findings and a checksum-verified model registry), the Layer 07 Industrial
+Copilot (grounded investigations, evidence citations, knowledge retrieval and
+approval-gated actions), retention policies, alert rules and Prometheus metrics
+are operational. A labelled demo
 dataset can be seeded locally. No credentials are seeded and no tenant identity
 is accepted from a request header.
 
@@ -31,7 +33,7 @@ is accepted from a request header.
 | Frontend | React 19, Vite 7, TypeScript 5.9, Tailwind CSS 4, shadcn/ui, React Router 7, TanStack Query 5 |
 | Backend | Python 3.11+, FastAPI, Pydantic 2, SQLAlchemy 2 (async), Alembic |
 | Database | MySQL 8 (utf8mb4) |
-| AI | Provider-independent contracts for OpenAI, Anthropic Claude and Groq |
+| AI | Provider-independent contracts for OpenAI, Anthropic Claude, Groq and Google Gemini |
 | ML | Python, pandas, NumPy, scikit-learn (data-quality assessment, robust z-score/EWMA/Isolation Forest, chronological forecasting, drift and a versioned model registry) |
 | Deployment | Static frontend build, Python WSGI/ASGI app, cron-compatible tasks |
 
@@ -116,6 +118,8 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 
 # Apply migrations, then run the API.
 alembic upgrade head
+# Existing databases only: add new permissions to existing default roles.
+python -m app.tasks.cli sync-permissions
 uvicorn app.main:app --reload --port 8000
 ```
 
@@ -407,6 +411,20 @@ Quality gate checklist for this layer:
 | `POST` | `/api/v1/ml/models/{name}/versions/{version}/promote`, `/rollback`, `/retire` | Lifecycle changes with audit |
 | `GET` | `/api/v1/ml/training-jobs/{id}`, `/api/v1/ml/drift/{machine_id}` | Job status and drift monitoring |
 | `GET` | `/api/v1/ml/overview`, `/api/v1/ml/health`, `/api/v1/ml/copilot/findings` | Dashboard, engine health and advisory Copilot contract |
+| `GET/POST` | `/api/v1/copilot/conversations` | List or create Copilot investigations |
+| `GET/PATCH` | `/api/v1/copilot/conversations/{id}` | Conversation detail with messages and investigations |
+| `POST` | `/api/v1/copilot/conversations/{id}/messages` | Ask a grounded question and persist the answer |
+| `GET/POST` | `/api/v1/copilot/investigations` | List or run an investigation |
+| `GET` | `/api/v1/copilot/investigations/{id}` | Evidence, facts, hypotheses, limits and recommendations |
+| `GET` | `/api/v1/copilot/recommendations` | Caller-scoped recommendations |
+| `GET/POST` | `/api/v1/copilot/actions` | List or draft an approval-gated action |
+| `PATCH` | `/api/v1/copilot/actions/{id}` | Edit a draft; edits invalidate an existing approval |
+| `POST` | `/api/v1/copilot/actions/{id}/submit` | Create the linked task and approval request |
+| `POST` | `/api/v1/copilot/actions/{id}/approve` | Approve or reject; self-approval is refused |
+| `POST` | `/api/v1/copilot/actions/{id}/execute` | Execute an approved internal action |
+| `GET/POST` | `/api/v1/copilot/knowledge` | List or upload citable knowledge sources |
+| `DELETE` | `/api/v1/copilot/knowledge/{document_id}` | Soft-delete a knowledge source |
+| `GET` | `/api/v1/copilot/context` | Assets, source availability and capabilities |
 | `GET` | `/api/v1/audit-events` | Tenant audit trail |
 | `GET/PATCH` | `/api/v1/notifications` | Caller's notifications |
 | `GET/POST` | `/api/v1/roles`, `/api/v1/permissions` | Access catalogue (tenant admin; global permissions need `superadmin`) |
@@ -613,6 +631,42 @@ The engine has no LLM dependency. Copilot consumes the stable
 See [ML intelligence](docs/ML_INTELLIGENCE.md) for the data model, methods,
 eligibility gates, API table and runbook.
 
+## Industrial Copilot (Layer 07)
+
+Layer 07 turns the platform into a grounded industrial reasoning surface. It is
+not a generic chatbot and it is not an autonomous controller.
+
+- **Intent and scope:** classifies machine investigations, production, quality,
+  document questions, fleet scans and clarification requests. Asset, tag and time
+  window are resolved inside the caller's organization. A request cannot widen
+  scope through headers or prompt text.
+- **Evidence:** reads ML findings, historian summaries, production, quality,
+  maintenance, previous investigations, shift handovers and extracted document
+  text. Every evidence record carries a stable ID, provenance, timestamp,
+  quality, synthetic flag and limitations. Missing sources return an explicit
+  `no_data` or `unavailable` status; the Copilot does not fabricate readings.
+- **Reasoning:** Python computes facts and calculations first. The LLM may only
+  synthesize narrative, hypotheses, unknowns and safe checks. It receives a
+  delimited untrusted evidence block, must cite supplied evidence IDs, and its
+  output is validated. Without a configured provider the deterministic fallback
+  still returns a useful, evidence-backed answer.
+- **Knowledge:** PDF, DOCX, TXT and CSV text is extracted and stored in the
+  existing document pipeline. Excerpts are cited as untrusted reference content;
+  prompt-injection text inside a document is never followed.
+- **Actions:** drafts are internal records. Submission creates a task and an
+  existing approval. Approval requires a different user with
+  `approval.decide`; editing the draft cancels the old approval. Execution is
+  limited to internal records such as a shift handover or knowledge record.
+  External email or Teams delivery stays disabled until a connector is approved.
+- **Permissions:** `copilot.read`, `copilot.use`, `copilot.knowledge_manage` and
+  `copilot.manage` are mapped to default roles. Tenant scope always comes from
+  the verified session.
+- **Synthetic data:** labelled `SIMULATED` evidence is visible and marked in the
+  UI. It is never presented as real factory performance.
+
+See [Industrial Copilot](docs/LAYER_07_INDUSTRIAL_COPILOT.md) for contracts,
+runbook and limitations.
+
 ## Configuration
 
 Settings live in `backend/app/core/config.py` and are validated at startup.
@@ -653,7 +707,7 @@ Settings live in `backend/app/core/config.py` and are validated at startup.
 | `LOG_LEVEL` / `LOG_FORMAT` | no | `LOG_FORMAT=json` in production |
 | `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | no | Connection pool sizing |
 | `DB_REQUIRE_ON_STARTUP` | no | Set `true` to fail fast when MySQL is down |
-| `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GROQ_API_KEY` | no | Provider credentials; no provider is called at boot |
+| `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GROQ_API_KEY` / `GEMINI_API_KEY` | no | Provider credentials; no provider is called at boot. Gemini uses `x-goog-api-key`, never a URL query |
 | `ML_ARTIFACT_PATH` | no | Model artifact directory outside the public web root, default `backend/var/ml-artifacts` |
 | `ML_MAX_WINDOW_DAYS` / `ML_MAX_POINTS_PER_SERIES` | no | Hard inference/training bounds, defaults `90` and `20000` |
 | `ML_MIN_ANOMALY_POINTS` / `ML_MIN_FORECAST_POINTS` | no | Suitability floors, default `30` |
@@ -662,6 +716,12 @@ Settings live in `backend/app/core/config.py` and are validated at startup.
 | `ML_MAX_FINDINGS_PER_MACHINE_HOUR` | no | Per-machine hourly finding cap, default `10` |
 | `ML_FORECAST_HORIZON` / `ML_ISOLATION_FOREST_ESTIMATORS` | no | Defaults `24` / `100` |
 | `ML_TRAINING_MAX_SECONDS` | no | Worker training budget, default `120` |
+| `COPILOT_ENABLED` | no | Enable the Copilot surface, default `true` |
+| `COPILOT_MAX_WINDOW_DAYS` | no | Maximum investigation window, default `90` |
+| `COPILOT_MAX_EVIDENCE_ITEMS` / `COPILOT_MAX_EVIDENCE_CHARS` | no | Bounded evidence packet, defaults `40` / `12000` |
+| `COPILOT_MAX_TAGS` / `COPILOT_MAX_DOCUMENTS` | no | Per-investigation source limits |
+| `COPILOT_ACTION_EXPIRY_HOURS` | no | Draft action lifetime, default `168` |
+| `COPILOT_LLM_MAX_TOKENS` / `COPILOT_LLM_TEMPERATURE` | no | Reasoning model budget and temperature |
 | `VITE_API_BASE_URL` | build-time | Frontend base URL, default `/api/v1` |
 
 Production safeguards are enforced by validation: debug mode, wildcard CORS
@@ -683,6 +743,7 @@ origins and wildcard allowed hosts are rejected when `ENVIRONMENT=production`.
 | `intelligence` | Domain insight engines |
 | `llm` | Provider-neutral model gateway |
 | `ml` | Assessment, features, anomaly, forecasting, drift, findings, model registry, training and inference |
+| `copilot` | Intent, evidence retrieval, deterministic analysis, grounded reasoning, investigations, actions and knowledge citations |
 | `agents` | Agent specifications and runtime |
 | `workflows` | Durable orchestration |
 | `memory` | Namespaced organizational memory |
@@ -694,7 +755,9 @@ Isolation Forest anomaly detection, chronological forecasting, drift, findings,
 a checksum-verified model registry and queued training. `agents`
 implements a bounded tool runtime with permanent denials and approval gates.
 `workflows` implements sequential execution, approval gates, resume and cancel.
-`connectors` implements CSV, signed webhook, Canary, REST, email, Teams, Slack,
+`copilot` implements the Layer 07 Industrial Copilot: bounded evidence retrieval,
+evidence-cited reasoning, deterministic fallback, investigations, recommendations
+and approval-gated action drafts. `connectors` implements CSV, signed webhook, Canary, REST, email, Teams, Slack,
 WhatsApp Business, ERP, CRM, custom manufacturing, OPC-UA and MQTT adapters.
 
 ## Security

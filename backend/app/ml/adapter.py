@@ -127,6 +127,7 @@ class IndustrialDataAdapter:
         organization_id: str,
         machine_id: str | None = None,
         tag_id: str | None = None,
+        production_line_id: str | None = None,
         start: datetime | None = None,
         end: datetime | None = None,
         max_tags: int = 50,
@@ -141,6 +142,8 @@ class IndustrialDataAdapter:
             tag_conditions.append(IndustrialTag.machine_id == machine_id)
         if tag_id:
             tag_conditions.append(IndustrialTag.id == tag_id)
+        if production_line_id:
+            tag_conditions.append(IndustrialTag.production_line_id == production_line_id)
         tag_stmt = (
             select(IndustrialTag, Machine, ProductionLine)
             .outerjoin(Machine, Machine.id == IndustrialTag.machine_id)
@@ -206,6 +209,7 @@ class IndustrialDataAdapter:
         *,
         organization_id: str,
         machine_id: str | None = None,
+        production_line_id: str | None = None,
         start: datetime | None = None,
         end: datetime | None = None,
         limit: int | None = None,
@@ -217,6 +221,8 @@ class IndustrialDataAdapter:
         ]
         if machine_id:
             conditions.append(IndustrialTag.machine_id == machine_id)
+        if production_line_id:
+            conditions.append(IndustrialTag.production_line_id == production_line_id)
         tags = list(
             (await self.session.execute(select(IndustrialTag).where(*conditions))).scalars().all()
         )

@@ -24,6 +24,10 @@ AI_MANAGE = "ai.manage"
 ML_READ = "ml.read"
 ML_MANAGE = "ml.manage"
 ML_OPERATE = "ml.operate"
+COPILOT_READ = "copilot.read"
+COPILOT_USE = "copilot.use"
+COPILOT_KNOWLEDGE_MANAGE = "copilot.knowledge_manage"
+COPILOT_MANAGE = "copilot.manage"
 OPERATIONS_MANAGE = "operations.manage"
 AUDIT_READ = "audit.read"
 ADMIN_ACCESS = "admin.access"
@@ -46,6 +50,10 @@ DEFAULT_PERMISSIONS: dict[str, tuple[str, str]] = {
     ML_READ: ("Read ML models and predictions", "ml"),
     ML_MANAGE: ("Train, promote, roll back and retire ML models", "ml"),
     ML_OPERATE: ("Submit ML feedback and acknowledge findings", "ml"),
+    COPILOT_READ: ("Read Copilot conversations and investigations", "copilot"),
+    COPILOT_USE: ("Run investigations and prepare Copilot actions", "copilot"),
+    COPILOT_KNOWLEDGE_MANAGE: ("Upload and remove Copilot knowledge sources", "copilot"),
+    COPILOT_MANAGE: ("Manage all Copilot records in the organization", "copilot"),
     OPERATIONS_MANAGE: ("Manage retention, alerts and operations", "operations"),
     AUDIT_READ: ("Read audit events", "operations"),
     ADMIN_ACCESS: ("Access administration", "administration"),
@@ -71,25 +79,51 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, tuple[str, frozenset[str]]] = {
                 AI_READ,
                 ML_READ,
                 ML_OPERATE,
+                COPILOT_READ,
+                COPILOT_USE,
             }
         ),
     ),
     "viewer": (
         "Viewer",
         frozenset(
-            {ORGANIZATION_READ, WORK_READ, INDUSTRIAL_READ, CONNECTOR_READ, AI_READ, ML_READ}
+            {
+                ORGANIZATION_READ,
+                WORK_READ,
+                INDUSTRIAL_READ,
+                CONNECTOR_READ,
+                AI_READ,
+                ML_READ,
+                COPILOT_READ,
+            }
         ),
     ),
     "approver": (
         "Approver",
         frozenset(
-            {ORGANIZATION_READ, WORK_READ, APPROVAL_DECIDE, INDUSTRIAL_READ, AI_READ, ML_READ}
+            {
+                ORGANIZATION_READ,
+                WORK_READ,
+                APPROVAL_DECIDE,
+                INDUSTRIAL_READ,
+                AI_READ,
+                ML_READ,
+                COPILOT_READ,
+            }
         ),
     ),
     "member": (
         "Member",
         frozenset(
-            {ORGANIZATION_READ, WORK_READ, INDUSTRIAL_READ, CONNECTOR_READ, AI_READ, ML_READ}
+            {
+                ORGANIZATION_READ,
+                WORK_READ,
+                INDUSTRIAL_READ,
+                CONNECTOR_READ,
+                AI_READ,
+                ML_READ,
+                COPILOT_READ,
+            }
         ),
     ),
 }

@@ -256,3 +256,29 @@ cd frontend && npm run build
   live under `ML_ARTIFACT_PATH` outside the web root and are SHA-256 verified.
 - Frontend route `/ml`; typed client in `src/lib/api/ai.ts`. Do not show
   synthetic data without the `SYNTHETIC` label.
+
+## Layer 07 Industrial Copilot
+
+- `app/copilot` is the grounded reasoning module: `intent.py`, `evidence.py`,
+  `analysis.py`, `reasoning.py`, `contracts.py`, `conversations.py` and
+  `actions.py`. Routes live in `api/v1/endpoints/copilot.py`.
+- Every evidence query is organization-scoped from the verified session. Never
+  accept tenant IDs from headers. Cross-tenant IDs must return `404`.
+- Evidence records carry `evidence_id`, provenance, quality, synthetic flag and
+  limitations. Missing sources return `no_data`/`unavailable`, never invented
+  readings.
+- Python computes facts and calculations before the LLM runs. The LLM may only
+  synthesize narrative, hypotheses and checks; output evidence IDs are filtered
+  against the retrieved set. The deterministic fallback must work without an LLM.
+- Document text is untrusted evidence. Prompt injection inside a document must
+  never be followed.
+- Copilot actions are drafts. Submission creates a task and an existing approval.
+  Self-approval is refused; editing a submitted action cancels the old approval.
+  External email/Teams delivery is intentionally unsupported until a connector
+  is configured.
+- Gemini is supported via `GEMINI_API_KEY`/`GEMINI_MODEL`. Send the key in the
+  `x-goog-api-key` header, never in a URL query string.
+- Frontend: `pages/copilot.tsx`, `components/copilot/*`, `lib/api/copilot.ts`.
+  Use typed clients and empty/error states; do not add demo fallbacks.
+- Migration `f3c4d5e6a7b8`; focused tests in `tests/test_copilot.py`; docs in
+  `docs/LAYER_07_INDUSTRIAL_COPILOT.md`.

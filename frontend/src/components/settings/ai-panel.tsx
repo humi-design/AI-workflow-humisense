@@ -19,6 +19,7 @@ const DEFAULTS: Record<LlmProviderName, string> = {
   openai: "gpt-4.1-mini",
   anthropic: "claude-sonnet-4-20250514",
   groq: "llama-3.3-70b-versatile",
+  gemini: "gemini-2.0-flash",
 };
 
 export function AiPanel() {
@@ -70,6 +71,7 @@ export function AiPanel() {
                 <option value="openai">OpenAI</option>
                 <option value="anthropic">Anthropic Claude</option>
                 <option value="groq">Groq</option>
+                <option value="gemini">Google Gemini</option>
               </select>
             </label>
             <label className="block">

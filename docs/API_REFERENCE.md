@@ -178,6 +178,24 @@ The `/metrics` endpoint is outside the API prefix and is disabled in production 
 | `GET /api/v1/ml/overview` | Dashboard summary | `ml` |
 | `GET /api/v1/ml/health` | ML engine health | `ml` |
 | `GET /api/v1/ml/copilot/findings` | Stable advisory Copilot findings contract | `ml` |
+| `GET /api/v1/copilot/actions` | List Copilot actions visible to the caller | `copilot` |
+| `POST /api/v1/copilot/actions` | Draft an approval-gated Copilot action | `copilot` |
+| `PATCH /api/v1/copilot/actions/{action_id}` | Edit a draft and invalidate an old approval | `copilot` |
+| `POST /api/v1/copilot/actions/{action_id}/approve` | Approve or reject a submitted action | `copilot` |
+| `POST /api/v1/copilot/actions/{action_id}/execute` | Execute an approved internal action | `copilot` |
+| `POST /api/v1/copilot/actions/{action_id}/submit` | Submit a draft and create task plus approval | `copilot` |
+| `GET /api/v1/copilot/context` | Assets, source availability and Copilot capabilities | `copilot` |
+| `GET /api/v1/copilot/conversations` | List the caller's Copilot conversations | `copilot` |
+| `POST /api/v1/copilot/conversations` | Create a Copilot conversation | `copilot` |
+| `GET /api/v1/copilot/conversations/{conversation_id}` | Read messages and investigations | `copilot` |
+| `POST /api/v1/copilot/conversations/{conversation_id}/messages` | Ask a grounded question | `copilot` |
+| `GET /api/v1/copilot/investigations` | List investigations | `copilot` |
+| `POST /api/v1/copilot/investigations` | Run an evidence-grounded investigation | `copilot` |
+| `GET /api/v1/copilot/investigations/{investigation_id}` | Read evidence, facts, limits and recommendations | `copilot` |
+| `GET /api/v1/copilot/knowledge` | List citable knowledge sources | `copilot` |
+| `POST /api/v1/copilot/knowledge` | Upload and index a knowledge source | `copilot` |
+| `DELETE /api/v1/copilot/knowledge/{document_id}` | Soft-delete a knowledge source | `copilot` |
+| `GET /api/v1/copilot/recommendations` | List the caller's recommendations | `copilot` |
 | `GET /api/v1/notifications` | List the caller's notifications | `operations` |
 | `PATCH /api/v1/notifications/{notification_id}` | Update the caller's notification status | `operations` |
 | `POST /api/v1/operations/alerts/evaluate` | Evaluate alert rules now | `operations-platform` |

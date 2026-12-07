@@ -21,7 +21,7 @@ DEFAULT_ENV_FILE = BACKEND_ROOT / ".env"
 
 Environment = Literal["local", "test", "staging", "production"]
 LogFormat = Literal["json", "console"]
-LLMProviderName = Literal["openai", "anthropic", "groq"]
+LLMProviderName = Literal["openai", "anthropic", "groq", "gemini"]
 
 
 def _split_csv(value: object) -> object:
@@ -189,6 +189,20 @@ class Settings(BaseSettings):
     ml_isolation_forest_estimators: int = Field(default=100, ge=10, le=1000)
     ml_training_max_seconds: int = Field(default=120, ge=5, le=3600)
 
+    # --- Industrial Copilot -------------------------------------------------
+    copilot_enabled: bool = True
+    copilot_max_window_days: int = Field(default=90, ge=1, le=3650)
+    copilot_max_evidence_items: int = Field(default=40, ge=5, le=200)
+    copilot_max_evidence_chars: int = Field(default=12000, ge=2000, le=100000)
+    copilot_max_conversation_messages: int = Field(default=20, ge=2, le=100)
+    copilot_max_tags: int = Field(default=12, ge=1, le=100)
+    copilot_max_documents: int = Field(default=5, ge=1, le=20)
+    copilot_max_document_chars: int = Field(default=1500, ge=200, le=20000)
+    copilot_shift_hours: int = Field(default=8, ge=1, le=24)
+    copilot_action_expiry_hours: int = Field(default=168, ge=1, le=2160)
+    copilot_llm_max_tokens: int = Field(default=1200, ge=200, le=8192)
+    copilot_llm_temperature: float = Field(default=0.1, ge=0.0, le=1.0)
+
     # --- LLM providers (keys only; no provider is called during boot) ------
     default_llm_provider: LLMProviderName = "openai"
     openai_api_key: SecretStr | None = None
@@ -197,6 +211,8 @@ class Settings(BaseSettings):
     anthropic_model: str = "claude-sonnet-4-5"
     groq_api_key: SecretStr | None = None
     groq_model: str = "llama-3.3-70b-versatile"
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-2.0-flash"
     llm_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
 
     @field_validator(
