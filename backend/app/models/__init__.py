@@ -38,6 +38,19 @@ from app.models.industrial import (
 from app.models.ingestion import ConnectorDelivery, ConnectorQuarantine, ConnectorRun
 from app.models.integration import ConnectedAccount, Connector, SourceEvent
 from app.models.membership import OrganizationInvitation, OrganizationMembership
+from app.models.ml import (
+    MLCleanedReading,
+    MLDataQualityReport,
+    MLFeatureDefinition,
+    MLFinding,
+    MLFindingFeedback,
+    MLInferenceLog,
+    MLMethodRecommendation,
+    MLModelEvaluation,
+    MLModelReferenceDistribution,
+    MLSuppressedFinding,
+    MLTrainingJob,
+)
 from app.models.operations import AuditEvent, Notification
 from app.models.organization import Organization
 from app.models.people import Department, Employee
@@ -106,6 +119,17 @@ __all__ = [
     "Machine",
     "Message",
     "MfaRecoveryCode",
+    "MLCleanedReading",
+    "MLDataQualityReport",
+    "MLFeatureDefinition",
+    "MLFinding",
+    "MLFindingFeedback",
+    "MLInferenceLog",
+    "MLMethodRecommendation",
+    "MLModelEvaluation",
+    "MLModelReferenceDistribution",
+    "MLSuppressedFinding",
+    "MLTrainingJob",
     "MLModel",
     "MLPrediction",
     "Notification",

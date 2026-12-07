@@ -18,6 +18,9 @@ from app.services.permissions import (
     CONNECTOR_READ,
     INDUSTRIAL_READ,
     INDUSTRIAL_WRITE,
+    ML_MANAGE,
+    ML_OPERATE,
+    ML_READ,
     ORGANIZATION_READ,
     ROLE_MANAGE,
     USER_MANAGE,
@@ -49,6 +52,16 @@ def required_permission(path: str, method: str) -> str | None:
         if "/decision" in path or path.endswith("/result"):
             return APPROVAL_DECIDE
         return WORK_READ if method == "GET" else WORK_WRITE
+    if path.startswith("/api/v1/ml"):
+        if path.endswith(("/assessment", "/method-recommendations")):
+            return ML_READ
+        if method == "GET":
+            return ML_READ
+        if path.endswith(("/feedback", "/acknowledge", "/resolve")):
+            return ML_OPERATE
+        if path.endswith(("/train", "/promote", "/rollback", "/retire")):
+            return ML_MANAGE
+        return ML_OPERATE
     if path.startswith("/api/v1/canary"):
         if method == "GET" or path.endswith(("/preview", "/latest")):
             return CONNECTOR_READ

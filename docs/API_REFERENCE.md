@@ -149,11 +149,35 @@ The `/metrics` endpoint is outside the API prefix and is disabled in production 
 | `GET /api/v1/machines` | List machines | `industrial` |
 | `POST /api/v1/machines` | Create a machine | `industrial` |
 | `GET /api/v1/meta` | Service metadata | `meta` |
-| `GET /api/v1/ml/models` | List ML models | `ml` |
-| `POST /api/v1/ml/models/train` | Train an industrial ML model | `ml` |
-| `GET /api/v1/ml/models/{model_id}/health` | ML model health | `ml` |
-| `POST /api/v1/ml/models/{model_id}/predict` | Score values with an ML model | `ml` |
-| `GET /api/v1/ml/predictions` | List ML predictions | `ml` |
+| `GET /api/v1/ml/models` | List ML model versions | `ml` |
+| `POST /api/v1/ml/models/train` | Legacy synchronous baseline training | `ml` |
+| `GET /api/v1/ml/models/{model_id}/health` | Legacy ML model health | `ml` |
+| `POST /api/v1/ml/models/{model_id}/predict` | Legacy value scoring | `ml` |
+| `GET /api/v1/ml/predictions` | List legacy ML predictions | `ml` |
+| `POST /api/v1/ml/assessment` | Profile data and assess suitability | `ml` |
+| `POST /api/v1/ml/method-recommendations` | Recommend or refuse a method | `ml` |
+| `GET /api/v1/ml/data-quality/{machine_id}` | Per-sensor quality reports | `ml` |
+| `POST /api/v1/ml/inference/anomaly` | Run robust z-score, EWMA or Isolation Forest inference | `ml` |
+| `POST /api/v1/ml/inference/forecast` | Run chronological forecast inference | `ml` |
+| `POST /api/v1/ml/inference/classify` | Classifier gate; returns `not_trained` without probability | `ml` |
+| `POST /api/v1/ml/inference/production` | Throughput, rejection rate and trend | `ml` |
+| `GET /api/v1/ml/findings` | List structured findings | `ml` |
+| `GET /api/v1/ml/findings/{finding_id}` | Read one finding with evidence and limitations | `ml` |
+| `POST /api/v1/ml/findings/{finding_id}/feedback` | Record human feedback | `ml` |
+| `POST /api/v1/ml/findings/{finding_id}/acknowledge` | Acknowledge a finding | `ml` |
+| `POST /api/v1/ml/findings/{finding_id}/resolve` | Resolve a finding | `ml` |
+| `GET /api/v1/ml/models/{model_name}/versions` | Version history | `ml` |
+| `GET /api/v1/ml/models/{model_name}/versions/{version}` | Read a version | `ml` |
+| `POST /api/v1/ml/models/{model_name}/train` | Queue a training job | `ml` |
+| `POST /api/v1/ml/models/{model_name}/versions/{version}/promote` | Promote to shadow or active | `ml` |
+| `POST /api/v1/ml/models/{model_name}/versions/{version}/rollback` | Activate a previously validated version | `ml` |
+| `POST /api/v1/ml/models/{model_name}/versions/{version}/retire` | Retire a version | `ml` |
+| `GET /api/v1/ml/training-jobs/{job_id}` | Read a training job | `ml` |
+| `GET /api/v1/ml/drift/{machine_id}` | PSI/KS drift monitoring | `ml` |
+| `GET /api/v1/ml/feedback/summary` | Aggregated feedback | `ml` |
+| `GET /api/v1/ml/overview` | Dashboard summary | `ml` |
+| `GET /api/v1/ml/health` | ML engine health | `ml` |
+| `GET /api/v1/ml/copilot/findings` | Stable advisory Copilot findings contract | `ml` |
 | `GET /api/v1/notifications` | List the caller's notifications | `operations` |
 | `PATCH /api/v1/notifications/{notification_id}` | Update the caller's notification status | `operations` |
 | `POST /api/v1/operations/alerts/evaluate` | Evaluate alert rules now | `operations-platform` |
@@ -238,7 +262,8 @@ The `/metrics` endpoint is outside the API prefix and is disabled in production 
 | `connector-retry` | Retry due connector deliveries | every 10 minutes |
 | `alert-evaluate` | Evaluate alert rules and enqueue notifications | every 15 minutes |
 | `provider-health` | Test configured LLM providers | hourly |
-| `ml-anomaly-scan` | Score recent readings and record anomalies | every 30 minutes |
+| `ml-anomaly-scan` | Legacy statistical scan | every 30 minutes |
+| `ml-training` | Execute queued Layer 06 training jobs in bounded batches | every minute or five minutes |
 | `approval-expiry` | Expire stale approvals | hourly |
 | `retention-run` | Apply enabled retention policies | daily |
 | `db-check` | Verify database connectivity | every 5 minutes |

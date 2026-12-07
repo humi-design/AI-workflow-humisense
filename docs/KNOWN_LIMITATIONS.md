@@ -21,6 +21,10 @@ Last reviewed: 2026-12-07
 | WebAuthn browser ceremony untested | Passkey API is tested, but no real authenticator E2E | Add a Playwright virtual authenticator test |
 | Audit chain is locally anchored | An operator with direct database access can rewrite the whole chain | Publish periodic chain heads to append-only external storage |
 | Workflow step catalogue is small | Agent, tool and approval-gate steps are supported; arbitrary integrations need new step kinds | Add step kinds with explicit contracts and tests |
+| ML anomaly models are unlabelled | Isolation Forest anomaly rate is not precision/recall; no labelled industrial validation set was available | Build a verified label set and report precision/recall by machine and failure mode |
+| Supervised classifiers are gated | The API correctly returns `not_trained` and no probability, but no classifier is available yet | Wire the verified label pipeline and chronological classifier validation |
+| Drift is monitoring only | Drift flags do not retrain or promote models automatically | Add an approval-gated retraining policy after drift is validated on real data |
+| ML training is single-worker | `ml-training` is safe for bounded batches but is not a distributed queue | Move large fleets to a dedicated worker or managed job runner |
 
 ## P2 — hardening and operations
 

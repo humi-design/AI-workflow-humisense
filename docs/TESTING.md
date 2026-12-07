@@ -43,6 +43,27 @@ all registered tables between tests.
 | Browser E2E | `cd frontend && npx playwright install chromium && npx playwright test` |
 | npm audit | `cd frontend && npm audit --audit-level=high` |
 
+## Layer 06 ML tests
+
+`backend/tests/test_ml_intelligence.py` runs against real MySQL and covers:
+
+- tenant isolation for findings and model registry;
+- data-quality assessment and method recommendation;
+- anomaly inference, structured findings, inference logs and feedback;
+- dedupe/cooldown suppression counters;
+- chronological forecasting and production trend;
+- classifier gating (`not_trained`, no probability);
+- model lifecycle, audit events and rollback;
+- viewer/operator/admin permissions;
+- Isolation Forest training, checksum-verified inference and tamper rejection;
+- drift shift detection and small-sample refusal;
+- deterministic synthetic data and quality-report detection.
+
+```bash
+cd backend
+.venv/bin/pytest -q tests/test_ml_intelligence.py
+```
+
 ## Backend coverage map
 
 | Area | Files | What is verified |

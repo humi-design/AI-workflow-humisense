@@ -175,6 +175,20 @@ class Settings(BaseSettings):
     retention_enabled: bool = True
     retention_dry_run: bool = True
 
+    # --- ML intelligence ---------------------------------------------------
+    ml_artifact_path: str = str(BACKEND_ROOT / "var" / "ml-artifacts")
+    ml_max_window_days: int = Field(default=90, ge=1, le=3650)
+    ml_max_points_per_series: int = Field(default=20000, ge=100, le=500000)
+    ml_min_anomaly_points: int = Field(default=30, ge=10, le=100000)
+    ml_min_forecast_points: int = Field(default=30, ge=10, le=100000)
+    ml_min_classification_rows: int = Field(default=200, ge=20, le=1000000)
+    ml_dedupe_window_minutes: int = Field(default=60, ge=0, le=10080)
+    ml_cooldown_minutes: int = Field(default=30, ge=0, le=10080)
+    ml_max_findings_per_machine_hour: int = Field(default=10, ge=1, le=1000)
+    ml_forecast_horizon: int = Field(default=24, ge=1, le=1000)
+    ml_isolation_forest_estimators: int = Field(default=100, ge=10, le=1000)
+    ml_training_max_seconds: int = Field(default=120, ge=5, le=3600)
+
     # --- LLM providers (keys only; no provider is called during boot) ------
     default_llm_provider: LLMProviderName = "openai"
     openai_api_key: SecretStr | None = None

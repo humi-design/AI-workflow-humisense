@@ -17,8 +17,10 @@ implemented end to end. CSV upload, signed webhooks, Canary Labs historian
 polling, configurable REST JSON polling, email, Microsoft Teams, Slack, WhatsApp
 Business, ERP, CRM, custom manufacturing, OPC-UA and MQTT adapters are
 implemented. The provider-independent LLM gateway, tenant-scoped agent runtime,
-workflow orchestration with approval gates, statistical ML pipeline, retention
-policies, alert rules and Prometheus metrics are operational. A labelled demo
+workflow orchestration with approval gates, statistical ML pipeline, the Layer 06 ML
+intelligence engine (data-quality assessment, anomaly detection, forecasting,
+drift, findings and a checksum-verified model registry), retention policies,
+alert rules and Prometheus metrics are operational. A labelled demo
 dataset can be seeded locally. No credentials are seeded and no tenant identity
 is accepted from a request header.
 
@@ -30,7 +32,7 @@ is accepted from a request header.
 | Backend | Python 3.11+, FastAPI, Pydantic 2, SQLAlchemy 2 (async), Alembic |
 | Database | MySQL 8 (utf8mb4) |
 | AI | Provider-independent contracts for OpenAI, Anthropic Claude and Groq |
-| ML | Python, pandas, NumPy, scikit-learn (statistical baseline and trend models) |
+| ML | Python, pandas, NumPy, scikit-learn (data-quality assessment, robust z-score/EWMA/Isolation Forest, chronological forecasting, drift and a versioned model registry) |
 | Deployment | Static frontend build, Python WSGI/ASGI app, cron-compatible tasks |
 
 ## Repository layout
@@ -50,7 +52,7 @@ is accepted from a request header.
 │   │   ├── connectors/      connector contracts, registry, CSV and webhook adapters
 │   │   ├── intelligence/    insight engine contracts
 │   │   ├── llm/             provider-independent LLM gateway
-│   │   ├── ml/              statistical training, scoring and anomaly detection
+│   │   ├── ml/              assessment, features, anomaly, forecasting, drift, findings, registry, training and inference
 │   │   ├── agents/          bounded tool contracts
 │   │   ├── workflows/       workflow contracts
 │   │   ├── memory/          namespaced memory contracts
@@ -205,6 +207,7 @@ shell:
 | `/inbox` | Unified work queue with search, source/status/priority filters and manual capture |
 | `/production` | Asset hierarchy, line health, anomalies and shift output |
 | `/copilot` | Grounded industrial copilot conversation with visible context and guardrails |
+| `/ml` | Data-quality assessment, anomaly scans, forecasts, production trend, findings and model registry |
 | `/workforce` | Agent roster, capacity and governance boundaries |
 | `/companion` | Full-page companion conversation |
 | `/documents` | Document upload, version history, knowledge records and tenant-scoped search |
@@ -267,8 +270,13 @@ alembic revision --autogenerate -m "describe change"  # create a new revision
 alembic downgrade -1                              # roll back one revision
 ```
 
-The latest revision (`b2c3d4e5f6a7`) adds approval expiry timestamps and task
-comment indexes for Layer 05F. The previous revision (`a1b2c3d4e5f6`) added
+The latest revision (`e2b3c4d5e6f7`) adds the Layer 06 ML intelligence tables:
+model evaluations, reference distributions, training jobs, inference logs,
+data-quality reports, findings, feedback, suppressed findings and method
+recommendations, plus scoped registry columns on `ml_models`. The previous
+revision (`d1a2b3c4d5e6`) added Layer 05 Canary historian integration.
+The revision before that (`b2c3d4e5f6a7`) added approval expiry timestamps and task
+comment indexes for Layer 05F. The revision `a1b2c3d4e5f6` added
 Layer 05B: tenant SMTP and branding, WebAuthn passkey credentials and one-time
 challenges, plus step-up re-authentication. Layer 05A (`2645bbcf9557`) added user lock state, MFA
 credentials and recovery codes, rate-limit buckets, revoked MFA challenges,
@@ -285,19 +293,19 @@ recommendations, audit events, notifications and knowledge records.
 ## Tests and quality gates
 
 ```bash
-# Backend: 146 tests against real MySQL 8 (schema is migrated automatically).
+# Backend: 160 tests against real MySQL 8 (schema is migrated automatically).
 cd backend && .venv/bin/python -m pytest
 
 # Backend lint.
 cd backend && .venv/bin/ruff check .
 
-# Frontend: 28 tests (Vitest + Testing Library, real HTTP server for the client).
+# Frontend: 31 tests (Vitest + Testing Library, real HTTP server for the client).
 cd frontend && npm test
 
 # Frontend lint, typecheck and production build.
 cd frontend && npm run lint && npm run typecheck && npm run build
 
-# Browser E2E: 2 Playwright tests (starts backend and Vite automatically).
+# Browser E2E: 3 Playwright tests (starts backend and Vite automatically).
 # One-time browser install: npx playwright install chromium
 cd frontend && npx playwright test
 
@@ -314,7 +322,7 @@ Quality gate checklist for this layer:
 | MySQL connectivity | `curl -i localhost:8000/api/v1/health/ready` | `200`, `database.status=ok` |
 | Alembic migrations | `cd backend && alembic upgrade head` | reaches head |
 | Health endpoint | `curl localhost:8000/api/v1/health/live` | `200` |
-| Tests pass | `pytest`, `npm test`, `npx playwright test` | 127 + 27 + 2 passing |
+| Tests pass | `pytest`, `npm test`, `npx playwright test` | 160 + 31 + 3 passing |
 | README setup | follow this document | reproducible |
 
 ## API surface
@@ -389,6 +397,16 @@ Quality gate checklist for this layer:
 | `GET/POST` | `/api/v1/industrial-tags`, `/api/v1/sensor-readings` | Tags and readings |
 | `GET` | `/api/v1/industrial-tags/{id}/readings` | Reading history |
 | `GET/POST/PATCH` | `/api/v1/anomalies`, `/api/v1/recommendations` | Insights and actions |
+| `POST` | `/api/v1/ml/assessment`, `/api/v1/ml/method-recommendations` | Data-quality profile and defensible method recommendation |
+| `GET` | `/api/v1/ml/data-quality/{machine_id}` | Per-sensor quality reports |
+| `POST` | `/api/v1/ml/inference/anomaly`, `/forecast`, `/classify`, `/production` | Bounded inference |
+| `GET` | `/api/v1/ml/findings` | Structured, evidence-backed findings |
+| `POST` | `/api/v1/ml/findings/{id}/feedback`, `/acknowledge`, `/resolve` | Human review lifecycle |
+| `GET` | `/api/v1/ml/models`, `/api/v1/ml/models/{name}/versions` | Registry and version history |
+| `POST` | `/api/v1/ml/models/{name}/train` | Queue a bounded training job |
+| `POST` | `/api/v1/ml/models/{name}/versions/{version}/promote`, `/rollback`, `/retire` | Lifecycle changes with audit |
+| `GET` | `/api/v1/ml/training-jobs/{id}`, `/api/v1/ml/drift/{machine_id}` | Job status and drift monitoring |
+| `GET` | `/api/v1/ml/overview`, `/api/v1/ml/health`, `/api/v1/ml/copilot/findings` | Dashboard, engine health and advisory Copilot contract |
 | `GET` | `/api/v1/audit-events` | Tenant audit trail |
 | `GET/PATCH` | `/api/v1/notifications` | Caller's notifications |
 | `GET/POST` | `/api/v1/roles`, `/api/v1/permissions` | Access catalogue (tenant admin; global permissions need `superadmin`) |
@@ -565,6 +583,36 @@ or anonymous access, and are configured from the same page.
 See [`docs/CANARY_INTEGRATION.md`](docs/CANARY_INTEGRATION.md) for the API
 contract, endpoints, security model, cron entries and verification commands.
 
+## ML intelligence engine (Layer 06)
+
+Layer 06 adds a real, organization-scoped ML engine. It profiles data before
+analysis, refuses unsuitable datasets, records every inference attempt, stores
+model versions with SHA-256 artifact checksums, and turns statistical signals
+into structured findings with evidence, confidence notes and limitations.
+
+- **Assessment:** observation counts, missing/duplicate/invalid data, stuck
+  signals, variance, sampling interval, trend and seasonality.
+- **Anomaly:** robust z-score, EWMA and checksum-verified Isolation Forest.
+- **Forecast:** seasonal-naive baseline, optional Holt-Winters, chronological
+  holdout and baseline metrics. No random train/test split.
+- **Drift:** PSI and two-sample KS monitoring against a stored reference window.
+- **Classification:** gated. The API returns `not_trained` with no probability
+  until the verified label pipeline meets the eligibility floor.
+- **Findings:** dedupe, cooldown, per-machine noise cap, suppression counter,
+  acknowledgement, resolution and human feedback. Feedback never silently
+  retrains or promotes a model.
+- **Registry:** `trained -> shadow -> active -> retired`, one active version per
+  scope, explicit rollback, evaluation records and audit events.
+- **Training:** queued through the API and executed by the `ml-training` cron
+  task, not inside an HTTP request.
+- **Synthetic data:** deterministic and clearly labelled `SIMULATED`; the UI
+  marks it. It is never presented as real factory performance.
+
+The engine has no LLM dependency. Copilot consumes the stable
+`/api/v1/ml/copilot/findings` contract and must treat findings as advisory.
+See [ML intelligence](docs/ML_INTELLIGENCE.md) for the data model, methods,
+eligibility gates, API table and runbook.
+
 ## Configuration
 
 Settings live in `backend/app/core/config.py` and are validated at startup.
@@ -606,6 +654,14 @@ Settings live in `backend/app/core/config.py` and are validated at startup.
 | `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | no | Connection pool sizing |
 | `DB_REQUIRE_ON_STARTUP` | no | Set `true` to fail fast when MySQL is down |
 | `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GROQ_API_KEY` | no | Provider credentials; no provider is called at boot |
+| `ML_ARTIFACT_PATH` | no | Model artifact directory outside the public web root, default `backend/var/ml-artifacts` |
+| `ML_MAX_WINDOW_DAYS` / `ML_MAX_POINTS_PER_SERIES` | no | Hard inference/training bounds, defaults `90` and `20000` |
+| `ML_MIN_ANOMALY_POINTS` / `ML_MIN_FORECAST_POINTS` | no | Suitability floors, default `30` |
+| `ML_MIN_CLASSIFICATION_ROWS` | no | Classifier eligibility floor, default `200` |
+| `ML_DEDUPE_WINDOW_MINUTES` / `ML_COOLDOWN_MINUTES` | no | Finding dedupe and noise cooldown, defaults `60` / `30` |
+| `ML_MAX_FINDINGS_PER_MACHINE_HOUR` | no | Per-machine hourly finding cap, default `10` |
+| `ML_FORECAST_HORIZON` / `ML_ISOLATION_FOREST_ESTIMATORS` | no | Defaults `24` / `100` |
+| `ML_TRAINING_MAX_SECONDS` | no | Worker training budget, default `120` |
 | `VITE_API_BASE_URL` | build-time | Frontend base URL, default `/api/v1` |
 
 Production safeguards are enforced by validation: debug mode, wildcard CORS
@@ -626,14 +682,16 @@ origins and wildcard allowed hosts are rejected when `ENVIRONMENT=production`.
 | `connectors` | Connector registry, credential encryption, CSV/webhook ingestion, quarantine and retries |
 | `intelligence` | Domain insight engines |
 | `llm` | Provider-neutral model gateway |
-| `ml` | Feature and model runtime |
+| `ml` | Assessment, features, anomaly, forecasting, drift, findings, model registry, training and inference |
 | `agents` | Agent specifications and runtime |
 | `workflows` | Durable orchestration |
 | `memory` | Namespaced organizational memory |
 | `tasks` | Cron jobs and CLI runner |
 
-`intelligence` and `memory` remain contract layers. `ml` implements statistical
-baseline and trend training, bounded scoring and anomaly detection. `agents`
+`intelligence` and `memory` remain contract layers. `ml` implements the Layer
+06 engine: data-quality assessment, method eligibility, robust z-score/EWMA/
+Isolation Forest anomaly detection, chronological forecasting, drift, findings,
+a checksum-verified model registry and queued training. `agents`
 implements a bounded tool runtime with permanent denials and approval gates.
 `workflows` implements sequential execution, approval gates, resume and cancel.
 `connectors` implements CSV, signed webhook, Canary, REST, email, Teams, Slack,
@@ -699,7 +757,9 @@ The deployment target is a cPanel-style host:
    `passenger_wsgi.py` (ASGI wrapped with `a2wsgi`).
 3. Run `alembic upgrade head` from the cPanel Python environment.
 4. Configure `EMAIL_TRANSPORT=smtp` and schedule
-   `python -m app.tasks.cli run email-outbox` every minute.
+   `python -m app.tasks.cli run email-outbox` every minute. Schedule
+   `python -m app.tasks.cli run ml-training` every minute (or every five
+   minutes) for queued ML training jobs.
 5. Configure environment variables, including `WEBAUTHN_RP_ID` and
    `WEBAUTHN_ORIGIN` for the deployed domain, and grant MySQL privileges.
 6. Add cron entries that call `python -m app.tasks.cli run <task>`.
@@ -721,6 +781,7 @@ same environment variables and serve `frontend/dist` as static files.
 - [API reference](docs/API_REFERENCE.md)
 - [Connector platform](docs/CONNECTORS.md)
 - [Canary historian integration](docs/CANARY_INTEGRATION.md)
+- [ML intelligence engine](docs/ML_INTELLIGENCE.md)
 - [Testing](docs/TESTING.md)
 - [cPanel deployment checklist](docs/DEPLOYMENT_CPANEL.md)
 - [Backup and recovery](docs/BACKUP_AND_RECOVERY.md)
@@ -756,7 +817,17 @@ same environment variables and serve `frontend/dist` as static files.
 - REST polling rejects private and link-local destinations by default. Set
   `CONNECTOR_ALLOW_PRIVATE_NETWORKS=true` only in a controlled development or
   on-premise network.
-- ML, agents and workflows are implemented. Intelligence and memory remain
+- The Layer 06 ML engine is implemented: assessment, anomaly detection,
+  forecasting, drift, findings, feedback, model registry, artifact checksums and
+  queued training. Supervised classifiers remain gated until the verified label
+  pipeline exists; drift is monitoring only and does not auto-retrain.
+- Isolation Forest anomaly rates are unlabelled and must not be read as
+  precision/recall. `ML_TRAINING_MAX_SECONDS` is a worker budget, not a hard
+  preemption of an in-process scikit-learn fit.
+- ML artifacts under `ML_ARTIFACT_PATH` must be outside the public web root,
+  permission-restricted and backed up with MySQL. Tampered artifacts are
+  rejected by SHA-256 verification.
+- Agents and workflows are implemented. Intelligence and memory remain
   contract layers.
 - Retention policies, alert rules, approval expiry, provider health, ML anomaly
   scans and audit export are implemented as cron tasks and API surfaces.

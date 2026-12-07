@@ -58,6 +58,27 @@ Tables: **45 business tables** plus `alembic_version` managed by Alembic (46 tot
 | `webauthn_credentials` | `id` | `—` | `user_id`, `credential_id`, `public_key`, `sign_count`, `transports`, `name`, `aaguid`, `last_used_at` |
 | `work_items` | `id` | `organization_id` | `source`, `source_record_id`, `source_event_id`, `title`, `description`, `sender_name`, `sender_email`, `sender_external_id` |
 
+## Layer 06 ML intelligence tables
+
+| Table | Purpose |
+| --- | --- |
+| `ml_cleaned_readings` | Cleaned value provenance for quality repairs |
+| `ml_feature_definitions` | Versioned feature definitions |
+| `ml_models` | Versioned, organization-scoped registry with scope, metrics, artifact path/checksum and lifecycle status |
+| `ml_model_evaluations` | Chronological backtests, baseline metrics and pass/fail evidence |
+| `ml_model_reference_distributions` | Reference distributions for drift comparison |
+| `ml_training_jobs` | Queued/running/completed training jobs |
+| `ml_inference_log` | Request id, feature schema/hash, output, score, latency and status |
+| `ml_data_quality_reports` | Missing/duplicate/stuck/outlier quality evidence per sensor |
+| `ml_findings` | Structured findings with evidence, confidence, limitations and lifecycle |
+| `ml_finding_feedback` | Human feedback values and comments |
+| `ml_suppressed_findings` | Dedupe/cooldown suppression counters |
+| `ml_method_recommendations` | Method eligibility decisions and reasons |
+
+All tables carry `organization_id`. `ml_models` is unique on
+`(organization_id, name, version)`. The latest migration is
+`e2b3c4d5e6f7`.
+
 ## Conventions
 
 - UUID strings are stored as `CHAR(36)`.

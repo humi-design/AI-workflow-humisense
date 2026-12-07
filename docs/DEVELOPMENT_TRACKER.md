@@ -272,3 +272,16 @@ implemented in Layer 05A.
 - [ ] Product UI covers the core workflows: inbox, tasks, approvals, connectors, production and knowledge.
 
 Layer 02 has a strong schema and partial backend implementation, but it is not product-complete.
+
+
+## Layer 06 ML intelligence update (2026-12-07)
+
+- Implemented the ML engine: data-quality assessment, method eligibility,
+  anomaly detection, chronological forecasting, production trend, drift,
+  findings, feedback, model registry, artifact checksums and queued training.
+- Added migration `e2b3c4d5e6f7`, API routes, permissions, cron task, synthetic
+  seed CLI, `/ml` frontend route and typed client.
+- Verified 159 backend tests, 31 frontend tests, frontend lint/typecheck/build,
+  Ruff, Alembic head, health/readiness and an unauthenticated 401 on ML routes.
+- Remaining: labelled anomaly validation, supervised classifier pipeline,
+  approval-gated drift retraining and large-fleet training infrastructure.

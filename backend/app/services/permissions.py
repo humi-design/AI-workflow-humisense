@@ -23,6 +23,7 @@ AI_READ = "ai.read"
 AI_MANAGE = "ai.manage"
 ML_READ = "ml.read"
 ML_MANAGE = "ml.manage"
+ML_OPERATE = "ml.operate"
 OPERATIONS_MANAGE = "operations.manage"
 AUDIT_READ = "audit.read"
 ADMIN_ACCESS = "admin.access"
@@ -43,7 +44,8 @@ DEFAULT_PERMISSIONS: dict[str, tuple[str, str]] = {
     AI_READ: ("Use agents, workflows and LLM providers", "ai"),
     AI_MANAGE: ("Configure agents, workflows and LLM providers", "ai"),
     ML_READ: ("Read ML models and predictions", "ml"),
-    ML_MANAGE: ("Train ML models and record predictions", "ml"),
+    ML_MANAGE: ("Train, promote, roll back and retire ML models", "ml"),
+    ML_OPERATE: ("Submit ML feedback and acknowledge findings", "ml"),
     OPERATIONS_MANAGE: ("Manage retention, alerts and operations", "operations"),
     AUDIT_READ: ("Read audit events", "operations"),
     ADMIN_ACCESS: ("Access administration", "administration"),
@@ -68,7 +70,14 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, tuple[str, frozenset[str]]] = {
                 INDUSTRIAL_WRITE,
                 AI_READ,
                 ML_READ,
+                ML_OPERATE,
             }
+        ),
+    ),
+    "viewer": (
+        "Viewer",
+        frozenset(
+            {ORGANIZATION_READ, WORK_READ, INDUSTRIAL_READ, CONNECTOR_READ, AI_READ, ML_READ}
         ),
     ),
     "approver": (

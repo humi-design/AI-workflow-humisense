@@ -6,9 +6,10 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, status
 
-from app.api.deps import DbSessionDep, require_permission
+from app.api.deps import DbSessionDep, SettingsDep, require_permission
 from app.core.metrics import METRICS
 from app.ml.pipeline import MLService
+from app.ml.registry import ModelRegistryService, model_dict
 from app.schemas.ai_platform import MLPredictRequest, MLTrainRequest
 from app.security import Principal
 from app.services.permissions import ML_MANAGE, ML_READ
@@ -56,9 +57,16 @@ def _prediction_read(prediction: Any) -> dict[str, Any]:
 
 
 @router.get("/ml/models", summary="List ML models")
-async def list_models(principal: MLReader, session: DbSessionDep) -> list[dict[str, Any]]:
-    models = await MLService(session).list_models(organization_id=principal.organization_id)
-    return [_model_read(model) for model in models]
+async def list_models(
+    principal: MLReader,
+    session: DbSessionDep,
+    settings: SettingsDep,
+    limit: int = Query(default=100, ge=1, le=500),
+) -> list[dict[str, Any]]:
+    models = await ModelRegistryService(session, settings).list_models(
+        organization_id=principal.organization_id, limit=limit
+    )
+    return [model_dict(model) for model in models]
 
 
 @router.post(
