@@ -239,7 +239,7 @@ async def list_work_items(
 - [ ] Cron uses the absolute virtualenv Python
 - [ ] Backups tested, including restore
 - [ ] Provider keys scoped to the minimum required permissions
-- [ ] `alembic current` equals `a1b2c3d4e5f6` (or the current head) after deployment
+- [ ] `alembic current` equals `b2c3d4e5f6a7` (or the current head) after deployment
 - [ ] `EMAIL_TRANSPORT=smtp` configured and the `email-outbox` cron runs every minute
 - [ ] `MFA_ENABLED=true`; decide whether each organization sets `mfa_required`
 - [ ] `WEBAUTHN_RP_ID` is the production domain and `WEBAUTHN_ORIGIN` is the exact HTTPS origin
@@ -315,3 +315,25 @@ Remaining production hardening:
 Security issues should be reported privately to the Humisense security owner.
 Do not open a public issue containing exploit details, credentials or customer
 data.
+
+## Milestone 05A–05E security audit additions
+
+- Approval separation of duties: a requester cannot decide their own approval;
+  the service returns `403` before any status transition.
+- Token validation tests now cover wrong issuer, wrong signing algorithm,
+  expiry, tampering and audience mismatch.
+- Single-use token tests cover password-reset reuse, invitation reuse and MFA
+  recovery-code reuse.
+- Cross-tab logout uses `BroadcastChannel` and never broadcasts access or
+  refresh tokens. Refresh-token rotation remains server-side and row-locked;
+  two tabs can still race and revoke a family, which is documented as a known
+  limitation rather than hidden.
+- Canary credentials support a scoped API token or Windows credentials. Tokens
+  are never logged, and the adapter fails closed on any non-`Good` Canary
+  response. Do not expose a historian directly to the internet.
+- CI adds `pip-audit`, `npm audit --audit-level=high` and TruffleHog.
+
+Remaining security blockers are listed in
+[`KNOWN_LIMITATIONS.md`](KNOWN_LIMITATIONS.md): tamper-evident audit export,
+per-tenant encryption keys, edge quotas, enterprise identity federation and
+real deployment/restore verification.

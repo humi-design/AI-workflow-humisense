@@ -14,6 +14,7 @@ import {
 } from "@/lib/demo-data";
 import {
   createWorkItem,
+  decideApproval,
   fetchApprovals,
   fetchAnomalies,
   fetchMachines,
@@ -180,24 +181,8 @@ export function useCreateWorkItem() {
       category?: string;
     }): Promise<WorkItem> => {
       if (!token) {
-        const id = `local_${Date.now()}`;
-        return {
-          id,
-          code: `WI-${id.slice(-4).toUpperCase()}`,
-          title: input.title,
-          source: "manual",
-          sourceLabel: "Manual entry",
-          category: input.category ?? "Operations",
-          status: "new",
-          priority: input.priority,
-          owner: "Unassigned",
-          ownerInitials: "—",
-          age: "just now",
-          dueLabel: "No due date",
-          description: input.description ?? "Created from the unified inbox.",
-        };
+        throw new Error("Sign in before creating a work item.");
       }
-
       const created = await createWorkItem({
         source: "manual",
         source_record_id: `manual-${Date.now()}`,
@@ -209,6 +194,20 @@ export function useCreateWorkItem() {
       return mapWorkItem(created);
     },
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["work-items"] });
+    },
+  });
+}
+
+
+export function useDecideApproval() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: { approvalId: string; decision: "approved" | "rejected" }) =>
+      decideApproval(input.approvalId, input.decision),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["approvals"] });
       void queryClient.invalidateQueries({ queryKey: ["work-items"] });
     },
   });

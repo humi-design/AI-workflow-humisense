@@ -2,6 +2,9 @@ import {
   Factory,
   House,
   Inbox,
+  LibraryBig,
+  ListChecks,
+  PlugZap,
   MessageSquareText,
   ScanLine,
   Settings2,
@@ -45,6 +48,12 @@ export const NAV_SECTIONS: NavSection[] = [
         description: "Lines, assets, output and anomalies.",
         icon: Factory,
       },
+      {
+        to: "/operations",
+        label: "Operations",
+        description: "Tasks, employees, departments and audit trail.",
+        icon: ListChecks,
+      },
     ],
   },
   {
@@ -71,8 +80,25 @@ export const NAV_SECTIONS: NavSection[] = [
     ],
   },
   {
+    label: "Knowledge",
+    items: [
+      {
+        to: "/documents",
+        label: "Documents",
+        description: "Document library, versions and knowledge search.",
+        icon: LibraryBig,
+      },
+    ],
+  },
+  {
     label: "System",
     items: [
+      {
+        to: "/connectors",
+        label: "Connectors",
+        description: "Integration catalogue, configuration and sync history.",
+        icon: PlugZap,
+      },
       {
         to: "/settings",
         label: "Settings",

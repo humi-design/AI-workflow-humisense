@@ -11,6 +11,18 @@ const AcceptInvitationPage = lazy(() =>
 const CompanionPage = lazy(() =>
   import("@/pages/companion").then((module) => ({ default: module.CompanionPage })),
 );
+const ConnectorDetailPage = lazy(() =>
+  import("@/pages/connector-detail").then((module) => ({ default: module.ConnectorDetailPage })),
+);
+const ConnectorsPage = lazy(() =>
+  import("@/pages/connectors").then((module) => ({ default: module.ConnectorsPage })),
+);
+const DocumentsPage = lazy(() =>
+  import("@/pages/documents").then((module) => ({ default: module.DocumentsPage })),
+);
+const OperationsPage = lazy(() =>
+  import("@/pages/operations").then((module) => ({ default: module.OperationsPage })),
+);
 const CopilotPage = lazy(() =>
   import("@/pages/copilot").then((module) => ({ default: module.CopilotPage })),
 );
@@ -83,6 +95,10 @@ export default function App() {
                 <Route path="copilot" element={<CopilotPage />} />
                 <Route path="workforce" element={<WorkforcePage />} />
                 <Route path="companion" element={<CompanionPage />} />
+                <Route path="connectors" element={<ConnectorsPage />} />
+                <Route path="connectors/:connectorId" element={<ConnectorDetailPage />} />
+                <Route path="documents" element={<DocumentsPage />} />
+                <Route path="operations" element={<OperationsPage />} />
                 <Route path="settings" element={<SettingsPage />} />
                 <Route path="modules" element={<ModulesPage />} />
                 <Route path="*" element={<NotFoundPage />} />

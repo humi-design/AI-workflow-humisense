@@ -9,9 +9,10 @@ workflows, and preserves organizational memory.
 This document describes the platform architecture, the Layer 02 core data
 foundation, the Layer 04 connector platform and the Layer 05A authentication and
 multi-tenant security slice. `connectors` now has a shared
-registry and ingestion pipeline plus operational CSV and signed-webhook
-adapters; `intelligence`, `ml`, `agents`, `workflows` and `memory` remain
-contracts.
+registry and ingestion pipeline plus operational CSV, signed-webhook and
+Canary Views Read API adapters; `intelligence`, `ml`, `agents`, `workflows`
+and `memory` remain contracts. The Canary adapter is fixture-tested and its
+live historian verification is blocked until a customer endpoint is available.
 
 ## System context
 

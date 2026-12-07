@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import jwt
 import pytest
 
 from app.core.errors import ForbiddenError, UnauthorizedError
@@ -80,6 +81,39 @@ def test_token_from_another_audience_is_rejected() -> None:
     )
     with pytest.raises(UnauthorizedError):
         decode_access_token(token, other_settings)
+
+
+def test_token_from_another_issuer_is_rejected() -> None:
+    settings = build_settings()
+    other_settings = build_settings(jwt_issuer="https://other-issuer.example")
+    token = create_access_token(
+        subject="user-1", organization_id="org-1", settings=other_settings
+    )
+    with pytest.raises(UnauthorizedError):
+        decode_access_token(token, settings)
+
+
+def test_token_signed_with_another_algorithm_is_rejected() -> None:
+    settings = build_settings()
+    now = __import__("datetime").datetime.now(__import__("datetime").UTC)
+    claims = {
+        "sub": "user-1",
+        "org": "org-1",
+        "roles": [],
+        "iss": settings.jwt_issuer,
+        "aud": settings.jwt_audience,
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(minutes=5)).timestamp()),
+        "jti": "test-jti",
+        "typ": "access",
+    }
+    token = jwt.encode(
+        claims,
+        settings.secret_key.get_secret_value(),
+        algorithm="HS384",
+    )
+    with pytest.raises(UnauthorizedError):
+        decode_access_token(token, settings)
 
 
 def test_token_requires_organization() -> None:

@@ -1,6 +1,6 @@
-# Development Tracker — Layers 00–05A
+# Development Tracker — Layers 00–05F
 
-Audit date: 2026-12-05
+Audit date: 2026-12-07
 Repository: `AI-workflow-humisense`
 Branch audited: `feat/layer-02-core-data-architecture`
 Audit rule: a feature is only **COMPLETE** when the implementation exists and was verified end-to-end. A layer prompt being executed is not evidence of completion.
@@ -36,29 +36,37 @@ workstream has since been implemented and verified:
 | Per-session revocation | COMPLETE | `DELETE /auth/sessions/{id}`, security panel session list |
 | Browser E2E | COMPLETE | Playwright covers unauthenticated redirect, tenant registration and security/email/platform panels |
 
-Current verification snapshot:
+Current verification snapshot (after the 05A–05E audit):
 
 | Check | Result |
 |---|---|
-| Backend tests | **115 passed** |
+| Backend tests | **127 passed** |
 | Frontend tests | **27 passed** in 6 files |
 | Browser E2E | **2 passed** (Playwright + Chromium) |
 | npm audit | **0 vulnerabilities** (Vitest upgraded to 5.1.2) |
 | Frontend typecheck/build | Passed |
 | Backend lint | `ruff check .` passed |
-| Alembic head | `a1b2c3d4e5f6` |
+| Alembic head | `b2c3d4e5f6a7` |
 | Alembic drift | `alembic check` reported no new upgrade operations |
-| Alembic round trip | `a1b2c3d4e5f6 → 2645bbcf9557 → a1b2c3d4e5f6` passed |
+| Alembic round trip | `b2c3d4e5f6a7 → a1b2c3d4e5f6 → b2c3d4e5f6a7` passed |
 | Backend startup | `uvicorn` startup completed |
 | Liveness / readiness / meta | `200` / `200` / `200` |
-| Database tables | 44 total: 43 business tables plus `alembic_version` |
+| Database tables | 46 total: 45 business tables plus `alembic_version` |
 
 Layer 05A delivered rate limiting, MFA, SMTP delivery and the frontend
 member/security UI. Layer 05B delivered WebAuthn passkeys, step-up
 authentication, per-session revocation, per-tenant SMTP/branding and platform
-administration UI. Remaining non-blocking hardening is tracked in
-[`SECURITY.md`](SECURITY.md): tamper-evident audit export, per-tenant encryption
-keys, edge quotas and enterprise identity federation.
+administration UI. The 05A–05E audit added self-approval denial, Canary Read API
+adapter fixtures, live Inbox mutations, cross-tab logout, additional security
+tests and a complete release-engineering documentation set.
+
+Layer 05F completed the product surface: operational REST polling with SSRF
+guards, the connector catalog and detail UI, document upload/version/download,
+knowledge records, people and department management, task comments and audit
+activity, the audit trail with CSV/JSON export, an idempotent production-guarded
+demo seed, frontend lint/build tooling, and a 127-test backend suite. See
+[`MASTER_MILESTONE_AUDIT.md`](MASTER_MILESTONE_AUDIT.md) and
+[`KNOWN_LIMITATIONS.md`](KNOWN_LIMITATIONS.md).
 
 ---
 

@@ -92,7 +92,7 @@ def test_registry_exposes_operational_and_prepared_connectors() -> None:
     assert registry.require("email").operational is False
     assert registry.require("email").supports_polling is True
     assert "whatsapp_business" in registry.keys()
-    assert registry.require("canary").operational is False
+    assert registry.require("canary").operational is True
     assert ConnectorCapability.RECEIVE in registry.require("webhook").capabilities
 
 

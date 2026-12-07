@@ -118,6 +118,50 @@ async def test_mfa_enrollment_challenge_and_one_time_replay(
 
 
 @pytest.mark.asyncio
+async def test_mfa_recovery_code_is_single_use(client: TestClient) -> None:
+    registered = _register(client, slug=f"mfa-recovery-{uuid.uuid4().hex[:8]}")
+    access = registered["access_token"]
+    enroll = client.post(
+        "/api/v1/auth/mfa/enroll",
+        json={"password": PASSWORD},
+        headers=_headers(access),
+    )
+    assert enroll.status_code == 200, enroll.text
+    secret = enroll.json()["secret"]
+    activate = client.post(
+        "/api/v1/auth/mfa/activate",
+        json={"code": generate_totp(secret)},
+        headers=_headers(access),
+    )
+    assert activate.status_code == 200, activate.text
+    recovery_code = activate.json()["recovery_codes"][0]
+
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": registered["user"]["email"], "password": PASSWORD},
+    )
+    assert login.status_code == 200, login.text
+    verified = client.post(
+        "/api/v1/auth/mfa/verify",
+        json={"mfa_token": login.json()["mfa_token"], "recovery_code": recovery_code},
+    )
+    assert verified.status_code == 200, verified.text
+
+    second_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": registered["user"]["email"], "password": PASSWORD},
+    )
+    replay = client.post(
+        "/api/v1/auth/mfa/verify",
+        json={
+            "mfa_token": second_login.json()["mfa_token"],
+            "recovery_code": recovery_code,
+        },
+    )
+    assert replay.status_code == 401
+
+
+@pytest.mark.asyncio
 async def test_organization_mfa_policy_blocks_non_enrolled_access(
     client: TestClient, db_session: AsyncSession
 ) -> None:

@@ -39,6 +39,7 @@ export interface Approval {
   risk: "low" | "medium" | "high";
   summary: string;
   status: ApprovalStatus;
+  expiresAt?: string | null;
 }
 
 export interface Alert {

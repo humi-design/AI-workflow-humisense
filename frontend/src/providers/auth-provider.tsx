@@ -26,6 +26,7 @@ import {
 } from "@/lib/api/auth";
 import { setAccessToken, setCsrfToken, setStepUpToken } from "@/lib/api/session";
 import { signInWithPasskey } from "@/lib/passkeys";
+import { publishLogout, subscribeToLogout } from "@/lib/session-channel";
 
 export type AuthStatus = "loading" | "authenticated" | "unauthenticated";
 
@@ -92,6 +93,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>("loading");
   const [session, setSession] = useState<AuthSession | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(
+    () =>
+      subscribeToLogout(() => {
+        setAccessToken(null);
+        setCsrfToken(null);
+        setStepUpToken(null);
+        setSession(null);
+        setStatus("unauthenticated");
+      }),
+    [],
+  );
 
   useEffect(() => {
     let active = true;
@@ -167,6 +180,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setStepUpToken(null);
       setSession(null);
       setStatus("unauthenticated");
+      publishLogout();
     }
   }, []);
 

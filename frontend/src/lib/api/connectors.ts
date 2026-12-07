@@ -102,6 +102,19 @@ export interface ConnectorRun {
   error_message: string | null;
 }
 
+export interface ConnectorDelivery {
+  id: string;
+  connector_id: string;
+  source: string;
+  source_record_id: string;
+  event_type: string;
+  status: string;
+  attempts: number;
+  last_error: string | null;
+  processed_at: string | null;
+  created_at: string;
+}
+
 export interface ConnectorQuarantine {
   id: string;
   connector_id: string;
@@ -151,6 +164,12 @@ export async function disconnectConnector(connectorId: string): Promise<ApiConne
   });
 }
 
+export async function fetchConnector(connectorId: string): Promise<ApiConnector> {
+  return apiFetch<ApiConnector>(`/connectors/${connectorId}`, {
+    headers: getAuthHeaders(),
+  });
+}
+
 export async function fetchConnectorHealth(connectorId: string): Promise<ConnectorHealth> {
   return apiFetch<ConnectorHealth>(`/connectors/${connectorId}/health`, {
     headers: getAuthHeaders(),
@@ -192,5 +211,76 @@ export async function retryConnectorQuarantine(
   return apiFetch<ConnectorIngestResult>(
     `/connectors/${connectorId}/quarantine/${quarantineId}/retry`,
     { method: "POST", headers: getAuthHeaders() },
+  );
+}
+
+
+export async function updateConnector(
+  connectorId: string,
+  payload: Partial<{
+    name: string;
+    description: string | null;
+    config: Record<string, unknown>;
+    credentials: Record<string, string>;
+    webhook_secret: string;
+    webhook_enabled: boolean;
+    is_active: boolean;
+    metadata_json: Record<string, unknown>;
+  }>,
+): Promise<ApiConnector> {
+  return apiFetch<ApiConnector>(`/connectors/${connectorId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function testConnector(
+  connectorId: string,
+): Promise<{ authenticated: boolean; healthy: boolean; detail: string | null }> {
+  return apiFetch(`/connectors/${connectorId}/test`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+  });
+}
+
+export async function syncConnector(connectorId: string): Promise<ConnectorIngestResult> {
+  return apiFetch<ConnectorIngestResult>(`/connectors/${connectorId}/sync`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+  });
+}
+
+export async function rotateWebhookSecret(
+  connectorId: string,
+  webhookSecret: string,
+): Promise<ApiConnector> {
+  return apiFetch<ApiConnector>(`/connectors/${connectorId}/webhook-secret`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+    body: JSON.stringify({ webhook_secret: webhookSecret }),
+  });
+}
+
+export async function fetchConnectorDeliveries(
+  connectorId: string,
+): Promise<ConnectorDelivery[]> {
+  return apiFetch<ConnectorDelivery[]>(`/connectors/${connectorId}/deliveries?limit=50`, {
+    headers: getAuthHeaders(),
+  });
+}
+
+export async function discardConnectorQuarantine(
+  connectorId: string,
+  quarantineId: string,
+  note?: string,
+): Promise<ConnectorQuarantine> {
+  return apiFetch<ConnectorQuarantine>(
+    `/connectors/${connectorId}/quarantine/${quarantineId}/discard`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+      body: JSON.stringify({ note }),
+    },
   );
 }

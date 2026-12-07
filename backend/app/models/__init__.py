@@ -43,7 +43,7 @@ from app.models.security import (
     WebAuthnCredential,
 )
 from app.models.user import User
-from app.models.work import AIExecution, Approval, Task, WorkItem
+from app.models.work import AIExecution, Approval, Task, TaskComment, WorkItem
 
 __all__ = [
     "AIExecution",
@@ -86,6 +86,7 @@ __all__ = [
     "SoftDeleteMixin",
     "SourceEvent",
     "Task",
+    "TaskComment",
     "TimestampMixin",
     "User",
     "UserMfa",

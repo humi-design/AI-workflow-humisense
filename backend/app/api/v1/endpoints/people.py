@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Response, status
 
 from app.api.deps import DbSessionDep, PrincipalDep
-from app.schemas.people import DepartmentCreate, DepartmentRead, EmployeeCreate, EmployeeRead
+from app.schemas.people import (
+    DepartmentCreate,
+    DepartmentRead,
+    DepartmentUpdate,
+    EmployeeCreate,
+    EmployeeRead,
+    EmployeeUpdate,
+)
 from app.services.people import PeopleService
 
 router = APIRouter(tags=["people"])
@@ -32,11 +39,15 @@ async def create_department(
 async def list_departments(
     principal: PrincipalDep,
     session: DbSessionDep,
+    q: str | None = Query(default=None, max_length=160),
     limit: int = Query(default=100, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> list[DepartmentRead]:
     departments = await PeopleService(session).list_departments(
-        organization_id=principal.organization_id, limit=limit, offset=offset
+        organization_id=principal.organization_id,
+        query=q,
+        limit=limit,
+        offset=offset,
     )
     return [DepartmentRead.model_validate(item) for item in departments]
 
@@ -53,6 +64,39 @@ async def get_department(
         organization_id=principal.organization_id, department_id=department_id
     )
     return DepartmentRead.model_validate(department)
+
+
+@router.patch(
+    "/departments/{department_id}",
+    response_model=DepartmentRead,
+    summary="Update a department",
+)
+async def update_department(
+    department_id: str,
+    payload: DepartmentUpdate,
+    principal: PrincipalDep,
+    session: DbSessionDep,
+) -> DepartmentRead:
+    department = await PeopleService(session).update_department(
+        organization_id=principal.organization_id,
+        department_id=department_id,
+        payload=payload,
+    )
+    return DepartmentRead.model_validate(department)
+
+
+@router.delete(
+    "/departments/{department_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Archive a department",
+)
+async def delete_department(
+    department_id: str, principal: PrincipalDep, session: DbSessionDep
+) -> Response:
+    await PeopleService(session).delete_department(
+        organization_id=principal.organization_id, department_id=department_id
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(
@@ -75,12 +119,14 @@ async def list_employees(
     principal: PrincipalDep,
     session: DbSessionDep,
     department_id: str | None = None,
+    q: str | None = Query(default=None, max_length=160),
     limit: int = Query(default=100, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> list[EmployeeRead]:
     employees = await PeopleService(session).list_employees(
         organization_id=principal.organization_id,
         department_id=department_id,
+        query=q,
         limit=limit,
         offset=offset,
     )
@@ -97,3 +143,36 @@ async def get_employee(
         organization_id=principal.organization_id, employee_id=employee_id
     )
     return EmployeeRead.model_validate(employee)
+
+
+@router.patch(
+    "/employees/{employee_id}",
+    response_model=EmployeeRead,
+    summary="Update an employee",
+)
+async def update_employee(
+    employee_id: str,
+    payload: EmployeeUpdate,
+    principal: PrincipalDep,
+    session: DbSessionDep,
+) -> EmployeeRead:
+    employee = await PeopleService(session).update_employee(
+        organization_id=principal.organization_id,
+        employee_id=employee_id,
+        payload=payload,
+    )
+    return EmployeeRead.model_validate(employee)
+
+
+@router.delete(
+    "/employees/{employee_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Deactivate an employee",
+)
+async def delete_employee(
+    employee_id: str, principal: PrincipalDep, session: DbSessionDep
+) -> Response:
+    await PeopleService(session).delete_employee(
+        organization_id=principal.organization_id, employee_id=employee_id
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

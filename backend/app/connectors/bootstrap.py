@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from app.connectors.base import ConnectorRegistry
+from app.connectors.canary_connector import CanaryConnector
 from app.connectors.csv_connector import CsvConnector
 from app.connectors.prepared import (
-    CanaryConnector,
     CrmConnector,
     CustomManufacturingConnector,
     EmailConnector,
@@ -13,11 +13,11 @@ from app.connectors.prepared import (
     MqttConnector,
     OpcUaConnector,
     OtherConnector,
-    RestConnector,
     SlackConnector,
     TeamsConnector,
     WhatsAppConnector,
 )
+from app.connectors.rest_connector import RestConnector
 from app.connectors.webhook_connector import WebhookConnector
 
 

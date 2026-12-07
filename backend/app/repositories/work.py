@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.models.enums import (
     AIExecutionStatus,
@@ -11,7 +11,7 @@ from app.models.enums import (
     WorkItemPriority,
     WorkItemStatus,
 )
-from app.models.work import AIExecution, Approval, Task, WorkItem
+from app.models.work import AIExecution, Approval, Task, TaskComment, WorkItem
 from app.repositories.base import BaseRepository
 
 
@@ -164,3 +164,33 @@ class ApprovalRepository(BaseRepository[Approval]):
         return await self.list_filtered(
             organization_id=organization_id, status=ApprovalStatus.PENDING
         )
+
+    async def list_expired(self, *, limit: int = 200) -> list[Approval]:
+        stmt = (
+            select(Approval)
+            .where(
+                Approval.status == ApprovalStatus.PENDING,
+                Approval.expires_at.is_not(None),
+                Approval.expires_at <= func.now(),
+            )
+            .order_by(Approval.expires_at.asc())
+            .limit(limit)
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
+
+
+class TaskCommentRepository(BaseRepository[TaskComment]):
+    model = TaskComment
+
+    async def list_for_task(
+        self, *, organization_id: str, task_id: str
+    ) -> list[TaskComment]:
+        stmt = (
+            select(TaskComment)
+            .where(
+                self._tenant_clause(organization_id),
+                TaskComment.task_id == task_id,
+            )
+            .order_by(TaskComment.created_at.asc())
+        )
+        return list((await self._session.execute(stmt)).scalars().all())

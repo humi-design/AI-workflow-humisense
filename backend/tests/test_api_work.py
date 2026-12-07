@@ -285,6 +285,13 @@ async def test_approval_api_tracks_requester_decider_and_results(
     assert approval["requested_by_user_id"] == requester.id
     assert approval["status"] == "pending"
 
+    self_decision = client.post(
+        f"/api/v1/approvals/{approval['id']}/decision",
+        headers=requester_headers,
+        json={"status": "approved", "decision_note": "Self-approved"},
+    )
+    assert self_decision.status_code == 403, self_decision.text
+
     decided = client.post(
         f"/api/v1/approvals/{approval['id']}/decision",
         headers=approver_headers,

@@ -1,0 +1,162 @@
+# API reference
+
+Generated from the FastAPI OpenAPI schema on 2026-12-07. Interactive docs are available at `/docs` when `ENABLE_DOCS=true`.
+
+Base path: `/api/v1`. All data routes require a signed bearer access token unless noted.
+
+- `PATCH /api/v1/ai-executions/{execution_id}/complete` — Record the result of an AI execution _(work)_
+- `GET /api/v1/anomalies` — List anomalies _(industrial)_
+- `POST /api/v1/anomalies` — Record an anomaly _(industrial)_
+- `PATCH /api/v1/anomalies/{anomaly_id}` — Update an anomaly _(industrial)_
+- `GET /api/v1/approvals` — List approvals _(work)_
+- `GET /api/v1/approvals/{approval_id}` — Get an approval _(work)_
+- `POST /api/v1/approvals/{approval_id}/decision` — Approve or reject a proposed action _(work)_
+- `POST /api/v1/approvals/{approval_id}/result` — Record execution and verification results _(work)_
+- `GET /api/v1/audit-events` — List audit events _(operations)_
+- `GET /api/v1/audit-events/export` — Export audit events with a SHA-256 manifest _(operations)_
+- `GET /api/v1/auth/csrf` — Issue a CSRF token _(authentication)_
+- `GET /api/v1/auth/email-delivery/{outbox_id}` — Read transactional email delivery status _(authentication)_
+- `POST /api/v1/auth/email-verification/confirm` — Confirm an email address _(authentication)_
+- `POST /api/v1/auth/email-verification/request` — Request an email verification message _(authentication)_
+- `POST /api/v1/auth/invitations/accept` — Accept an organization invitation _(authentication)_
+- `POST /api/v1/auth/login` — Sign in _(authentication)_
+- `POST /api/v1/auth/logout` — Revoke the current session _(authentication)_
+- `POST /api/v1/auth/logout-all` — Revoke every session for this user _(authentication)_
+- `GET /api/v1/auth/me` — Current principal and memberships _(authentication)_
+- `POST /api/v1/auth/mfa/activate` — Activate TOTP and return one-time recovery codes _(authentication)_
+- `POST /api/v1/auth/mfa/disable` — Disable MFA after reauthentication _(authentication)_
+- `POST /api/v1/auth/mfa/enroll` — Start TOTP enrollment _(authentication)_
+- `POST /api/v1/auth/mfa/recovery-codes/regenerate` — Regenerate one-time recovery codes _(authentication)_
+- `GET /api/v1/auth/mfa/status` — Read MFA status for the current user _(authentication)_
+- `POST /api/v1/auth/mfa/verify` — Complete an MFA challenge _(authentication)_
+- `GET /api/v1/auth/organizations` — Organizations available to the current user _(authentication)_
+- `GET /api/v1/auth/passkeys` — List the current user's passkeys _(authentication)_
+- `POST /api/v1/auth/passkeys/login/options` — Start passwordless passkey sign-in _(authentication)_
+- `POST /api/v1/auth/passkeys/login/verify` — Finish passwordless passkey sign-in _(authentication)_
+- `POST /api/v1/auth/passkeys/register/options` — Start passkey registration _(authentication)_
+- `POST /api/v1/auth/passkeys/register/verify` — Finish passkey registration _(authentication)_
+- `DELETE /api/v1/auth/passkeys/{passkey_id}` — Delete a passkey after password re-authentication _(authentication)_
+- `POST /api/v1/auth/password-reset/confirm` — Complete a password reset _(authentication)_
+- `POST /api/v1/auth/password-reset/request` — Request a password reset _(authentication)_
+- `POST /api/v1/auth/refresh` — Rotate the refresh token _(authentication)_
+- `POST /api/v1/auth/register` — Register an organization and its owner _(authentication)_
+- `GET /api/v1/auth/sessions` — Active sessions _(authentication)_
+- `DELETE /api/v1/auth/sessions/{session_id}` — Revoke one of the current user's sessions _(authentication)_
+- `POST /api/v1/auth/step-up` — Re-authenticate for a sensitive action _(authentication)_
+- `POST /api/v1/auth/switch-organization` — Switch the active organization _(authentication)_
+- `GET /api/v1/connected-accounts` — List connected accounts _(integrations)_
+- `POST /api/v1/connected-accounts` — Create a connected account _(integrations)_
+- `GET /api/v1/connectors` — List connectors _(connectors)_
+- `POST /api/v1/connectors` — Create a connector _(connectors)_
+- `GET /api/v1/connectors/catalog` — List supported connector definitions _(connectors)_
+- `GET /api/v1/connectors/{connector_id}` — Get a connector _(connectors)_
+- `PATCH /api/v1/connectors/{connector_id}` — Update a connector _(connectors)_
+- `POST /api/v1/connectors/{connector_id}/connect` — Connect and authenticate a connector _(connectors)_
+- `POST /api/v1/connectors/{connector_id}/csv` — Upload CSV records to a CSV connector _(connectors)_
+- `GET /api/v1/connectors/{connector_id}/deliveries` — List connector deliveries _(connectors)_
+- `POST /api/v1/connectors/{connector_id}/disconnect` — Disconnect a connector _(connectors)_
+- `GET /api/v1/connectors/{connector_id}/health` — Get connector health _(connectors)_
+- `GET /api/v1/connectors/{connector_id}/quarantine` — List quarantined connector records _(connectors)_
+- `POST /api/v1/connectors/{connector_id}/quarantine/{quarantine_id}/discard` — Discard a quarantined record _(connectors)_
+- `POST /api/v1/connectors/{connector_id}/quarantine/{quarantine_id}/retry` — Replay a quarantined record _(connectors)_
+- `GET /api/v1/connectors/{connector_id}/runs` — List connector runs _(connectors)_
+- `POST /api/v1/connectors/{connector_id}/sync` — Poll a connector and ingest its records _(connectors)_
+- `POST /api/v1/connectors/{connector_id}/test` — Authenticate and health-check a connector _(connectors)_
+- `POST /api/v1/connectors/{connector_id}/webhook-secret` — Rotate a webhook signing secret _(connectors)_
+- `GET /api/v1/conversations` — List conversations _(collaboration)_
+- `POST /api/v1/conversations` — Create a conversation _(collaboration)_
+- `GET /api/v1/conversations/{conversation_id}` — Get a conversation _(collaboration)_
+- `GET /api/v1/conversations/{conversation_id}/messages` — List messages _(collaboration)_
+- `POST /api/v1/conversations/{conversation_id}/messages` — Append a message _(collaboration)_
+- `GET /api/v1/departments` — List departments _(people)_
+- `POST /api/v1/departments` — Create a department _(people)_
+- `DELETE /api/v1/departments/{department_id}` — Archive a department _(people)_
+- `GET /api/v1/departments/{department_id}` — Get a department _(people)_
+- `PATCH /api/v1/departments/{department_id}` — Update a department _(people)_
+- `GET /api/v1/documents` — List documents _(collaboration)_
+- `POST /api/v1/documents` — Register a document _(collaboration)_
+- `POST /api/v1/documents/upload` — Upload a document _(collaboration)_
+- `DELETE /api/v1/documents/{document_id}` — Archive a document _(collaboration)_
+- `GET /api/v1/documents/{document_id}` — Get a document _(collaboration)_
+- `PATCH /api/v1/documents/{document_id}` — Update document metadata _(collaboration)_
+- `GET /api/v1/documents/{document_id}/download` — Download a document version _(collaboration)_
+- `GET /api/v1/documents/{document_id}/versions` — List document versions _(collaboration)_
+- `POST /api/v1/documents/{document_id}/versions` — Upload a new document version _(collaboration)_
+- `GET /api/v1/employees` — List employees _(people)_
+- `POST /api/v1/employees` — Create an employee _(people)_
+- `DELETE /api/v1/employees/{employee_id}` — Deactivate an employee _(people)_
+- `GET /api/v1/employees/{employee_id}` — Get an employee _(people)_
+- `PATCH /api/v1/employees/{employee_id}` — Update an employee _(people)_
+- `GET /api/v1/health` — Health summary _(health)_
+- `GET /api/v1/health/live` — Liveness probe _(health)_
+- `GET /api/v1/health/ready` — Readiness probe _(health)_
+- `GET /api/v1/industrial-tags` — List industrial tags _(industrial)_
+- `POST /api/v1/industrial-tags` — Create an industrial tag _(industrial)_
+- `GET /api/v1/industrial-tags/{tag_id}/readings` — List readings for a tag _(industrial)_
+- `GET /api/v1/knowledge-records` — List knowledge records _(collaboration)_
+- `POST /api/v1/knowledge-records` — Create a knowledge record _(collaboration)_
+- `DELETE /api/v1/knowledge-records/{record_id}` — Archive a knowledge record _(collaboration)_
+- `GET /api/v1/knowledge-records/{record_id}` — Get a knowledge record _(collaboration)_
+- `PATCH /api/v1/knowledge-records/{record_id}` — Update a knowledge record _(collaboration)_
+- `GET /api/v1/machines` — List machines _(industrial)_
+- `POST /api/v1/machines` — Create a machine _(industrial)_
+- `GET /api/v1/meta` — Service metadata _(meta)_
+- `GET /api/v1/notifications` — List the caller's notifications _(operations)_
+- `PATCH /api/v1/notifications/{notification_id}` — Update the caller's notification status _(operations)_
+- `GET /api/v1/organizations/current` — Read the current organization _(organizations)_
+- `PATCH /api/v1/organizations/current` — Update the current organization _(organizations)_
+- `PUT /api/v1/organizations/current/email` — Update tenant SMTP and sender settings _(organizations)_
+- `GET /api/v1/organizations/current/email/outbox` — List transactional email outbox records _(organizations)_
+- `POST /api/v1/organizations/current/email/outbox/{outbox_id}/retry` — Retry a failed or stuck email delivery _(organizations)_
+- `GET /api/v1/organizations/current/email/stats` — Summarize transactional email delivery _(organizations)_
+- `GET /api/v1/organizations/current/invitations` — List organization invitations _(organizations)_
+- `POST /api/v1/organizations/current/invitations` — Invite a user to the organization _(organizations)_
+- `POST /api/v1/organizations/current/invitations/{invitation_id}/resend` — Resend a pending invitation with a fresh one-time token _(organizations)_
+- `POST /api/v1/organizations/current/invitations/{invitation_id}/revoke` — Revoke a pending invitation _(organizations)_
+- `GET /api/v1/organizations/current/members` — List organization members _(organizations)_
+- `DELETE /api/v1/organizations/current/members/{membership_id}` — Remove a member from the organization _(organizations)_
+- `PATCH /api/v1/organizations/current/members/{membership_id}` — Activate, suspend or revoke a membership _(organizations)_
+- `POST /api/v1/organizations/current/members/{membership_id}/mfa-reset` — Reset a member's MFA after an authorized recovery procedure _(organizations)_
+- `GET /api/v1/organizations/current/members/{membership_id}/permissions` — Read a member's effective permissions _(organizations)_
+- `POST /api/v1/organizations/current/members/{membership_id}/roles` — Assign a role to a membership _(organizations)_
+- `DELETE /api/v1/organizations/current/members/{membership_id}/roles/{role_id}` — Remove a role from a membership _(organizations)_
+- `POST /api/v1/organizations/current/members/{membership_id}/unlock` — Unlock a member after failed login attempts _(organizations)_
+- `GET /api/v1/permissions` — List permissions _(identity)_
+- `POST /api/v1/permissions` — Create a permission (platform admin) _(identity)_
+- `GET /api/v1/platform/organizations` — List organizations (platform administration only) _(platform)_
+- `POST /api/v1/platform/organizations/{organization_id}/activate` — Activate a suspended organization _(platform)_
+- `POST /api/v1/platform/organizations/{organization_id}/archive` — Archive an organization _(platform)_
+- `GET /api/v1/platform/organizations/{organization_id}/history` — Read organization lifecycle history _(platform)_
+- `POST /api/v1/platform/organizations/{organization_id}/reactivate` — Reactivate an archived organization _(platform)_
+- `POST /api/v1/platform/organizations/{organization_id}/suspend` — Suspend an organization _(platform)_
+- `GET /api/v1/production-lines` — List production lines _(industrial)_
+- `POST /api/v1/production-lines` — Create a production line _(industrial)_
+- `GET /api/v1/recommendations` — List recommendations _(industrial)_
+- `POST /api/v1/recommendations` — Create a recommendation _(industrial)_
+- `PATCH /api/v1/recommendations/{recommendation_id}` — Update a recommendation _(industrial)_
+- `GET /api/v1/roles` — List roles _(identity)_
+- `POST /api/v1/roles` — Create a role (admin) _(identity)_
+- `POST /api/v1/sensor-readings` — Record a sensor reading _(industrial)_
+- `GET /api/v1/source-events` — List source events _(integrations)_
+- `POST /api/v1/source-events` — Ingest a source event (idempotent) _(integrations)_
+- `GET /api/v1/source-events/{event_id}` — Get a source event _(integrations)_
+- `POST /api/v1/source-events/{event_id}/work-item` — Create a work item from a source event _(integrations)_
+- `GET /api/v1/tasks` — List tasks _(work)_
+- `POST /api/v1/tasks` — Create a business task _(work)_
+- `DELETE /api/v1/tasks/{task_id}` — Soft delete a task _(work)_
+- `GET /api/v1/tasks/{task_id}` — Get a task _(work)_
+- `PATCH /api/v1/tasks/{task_id}` — Update a task _(work)_
+- `GET /api/v1/tasks/{task_id}/ai-executions` — List AI executions for a task _(work)_
+- `POST /api/v1/tasks/{task_id}/ai-executions` — Start an AI execution for a task _(work)_
+- `POST /api/v1/tasks/{task_id}/approvals` — Request approval for a proposed action _(work)_
+- `GET /api/v1/tasks/{task_id}/comments` — List task comments _(work)_
+- `POST /api/v1/tasks/{task_id}/comments` — Add a task comment _(work)_
+- `PATCH /api/v1/tasks/{task_id}/status` — Transition the AI task lifecycle _(work)_
+- `GET /api/v1/users/{user_id}/roles` — List roles assigned to a user _(identity)_
+- `POST /api/v1/users/{user_id}/roles` — Assign a role to a user (admin) _(identity)_
+- `POST /api/v1/webhooks/{webhook_key}` — Receive a signed connector webhook _(webhooks)_
+- `GET /api/v1/work-items` — List work items _(work)_
+- `POST /api/v1/work-items` — Create a work item _(work)_
+- `DELETE /api/v1/work-items/{work_item_id}` — Soft delete a work item _(work)_
+- `GET /api/v1/work-items/{work_item_id}` — Get a work item _(work)_
+- `PATCH /api/v1/work-items/{work_item_id}` — Update a work item _(work)_

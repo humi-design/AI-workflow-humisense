@@ -17,6 +17,12 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
+    allowedHosts: [
+      "localhost",
+      "127.0.0.1",
+      "work-1-dalnsxtzktcpyzho.prod-runtime.all-hands.dev",
+      "work-2-dalnsxtzktcpyzho.prod-runtime.all-hands.dev",
+    ],
     proxy: {
       "/api": {
         target: apiTarget,

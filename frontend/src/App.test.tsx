@@ -7,7 +7,7 @@ import { QueryProvider } from "@/providers/query-provider";
 import { ThemeProvider } from "@/providers/theme-provider";
 
 const authBundle = {
-  access_token: "",
+  access_token: "test-access-token",
   token_type: "bearer",
   expires_in: 900,
   csrf_token: "test-csrf",
@@ -68,12 +68,37 @@ describe("Humisense application shell", () => {
   beforeEach(() => {
     window.sessionStorage.clear();
     window.localStorage.clear();
+    let createdWorkItem: Record<string, unknown> | null = null;
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (input: string | URL | Request) => {
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
         const url = String(input);
         if (url.includes("/auth/refresh")) {
           return jsonResponse(authBundle);
+        }
+        if (url.endsWith("/work-items") && init?.method === "POST") {
+          const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+          createdWorkItem = {
+            id: "work-test",
+            organization_id: "org-test",
+            source: "manual",
+            source_record_id: "manual-test",
+            title: body.title,
+            description: body.description ?? null,
+            priority: body.priority,
+            status: "new",
+            category: body.category ?? null,
+            assigned_employee_id: null,
+            due_at: null,
+            created_at: "2026-01-01T00:00:00Z",
+          };
+          return jsonResponse(createdWorkItem, 201);
+        }
+        if (url.includes("/work-items")) {
+          return jsonResponse(createdWorkItem ? [createdWorkItem] : []);
+        }
+        if (url.includes("/approvals")) {
+          return jsonResponse([]);
         }
         return jsonResponse({ error: { code: "not_found" } }, 404);
       }),
@@ -118,6 +143,6 @@ describe("Humisense application shell", () => {
     await user.click(screen.getByRole("button", { name: "Create work item" }));
 
     expect(await screen.findByText("Compressor C spare sensor arrival check")).toBeInTheDocument();
-    expect(screen.getByText("Work item saved locally for this demo session.")).toBeInTheDocument();
+    expect(screen.getByText("Work item created. The live queue will refresh.")).toBeInTheDocument();
   });
 });

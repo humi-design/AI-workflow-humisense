@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import BadRequestError, ConflictError, NotFoundError
+from app.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.models.enums import (
+    ActorType,
     AIExecutionStatus,
     ApprovalStatus,
     TaskStatus,
@@ -13,12 +14,13 @@ from app.models.enums import (
     WorkItemStatus,
 )
 from app.models.integration import SourceEvent
-from app.models.work import AIExecution, Approval, Task, WorkItem
+from app.models.work import AIExecution, Approval, Task, TaskComment, WorkItem
 from app.repositories.base import utcnow
 from app.repositories.integration import SourceEventRepository
 from app.repositories.work import (
     AIExecutionRepository,
     ApprovalRepository,
+    TaskCommentRepository,
     TaskRepository,
     WorkItemRepository,
 )
@@ -29,6 +31,7 @@ from app.schemas.work import (
     ApprovalCreate,
     ApprovalDecision,
     ApprovalResult,
+    TaskCommentCreate,
     TaskCreate,
     TaskUpdate,
     WorkItemCreate,
@@ -134,9 +137,7 @@ class WorkItemService:
             organization_id=organization_id,
             employee_id=payload.assigned_employee_id,
         )
-        await require_task(
-            self.session, organization_id=organization_id, task_id=payload.task_id
-        )
+        await require_task(self.session, organization_id=organization_id, task_id=payload.task_id)
         values = payload.model_dump()
         return await self.repo.add(WorkItem(organization_id=organization_id, **values))
 
@@ -230,6 +231,8 @@ class TaskService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
         self.repo = TaskRepository(session)
+        self.comments = TaskCommentRepository(session)
+        self.audit = AuditService(session)
 
     async def create(
         self, *, organization_id: str, payload: TaskCreate, created_by_user_id: str
@@ -289,9 +292,7 @@ class TaskService:
             offset=offset,
         )
 
-    async def update(
-        self, *, organization_id: str, task_id: str, payload: TaskUpdate
-    ) -> Task:
+    async def update(self, *, organization_id: str, task_id: str, payload: TaskUpdate) -> Task:
         task = await self.get_or_404(organization_id=organization_id, task_id=task_id)
         values = payload.model_dump(exclude_unset=True)
         if "assigned_employee_id" in values:
@@ -302,9 +303,7 @@ class TaskService:
             )
         return await self.repo.update(task, values)
 
-    async def transition(
-        self, *, organization_id: str, task_id: str, status: TaskStatus
-    ) -> Task:
+    async def transition(self, *, organization_id: str, task_id: str, status: TaskStatus) -> Task:
         task = await self.get_or_404(organization_id=organization_id, task_id=task_id)
         return await self._transition(task, status)
 
@@ -326,6 +325,38 @@ class TaskService:
         await self.session.refresh(task)
         return task
 
+    async def list_comments(self, *, organization_id: str, task_id: str) -> list[TaskComment]:
+        await self.get_or_404(organization_id=organization_id, task_id=task_id)
+        return await self.comments.list_for_task(organization_id=organization_id, task_id=task_id)
+
+    async def add_comment(
+        self,
+        *,
+        organization_id: str,
+        task_id: str,
+        payload: TaskCommentCreate,
+        author_user_id: str,
+    ) -> TaskComment:
+        await self.get_or_404(organization_id=organization_id, task_id=task_id)
+        await require_user(self.session, organization_id=organization_id, user_id=author_user_id)
+        comment = await self.comments.add(
+            TaskComment(
+                organization_id=organization_id,
+                task_id=task_id,
+                author_user_id=author_user_id,
+                body=payload.body,
+                metadata_json=payload.metadata_json,
+            )
+        )
+        await self.audit.record(
+            organization_id=organization_id,
+            action="task.comment_added",
+            entity_type="task",
+            entity_id=task_id,
+            actor_user_id=author_user_id,
+        )
+        return comment
+
     async def delete(self, *, organization_id: str, task_id: str) -> None:
         task = await self.get_or_404(organization_id=organization_id, task_id=task_id)
         await self.repo.soft_delete(task)
@@ -340,15 +371,11 @@ class AIExecutionService:
     async def start(
         self, *, organization_id: str, task_id: str, payload: AIExecutionCreate
     ) -> AIExecution:
-        task = await self.task_service.get_or_404(
-            organization_id=organization_id, task_id=task_id
-        )
+        task = await self.task_service.get_or_404(organization_id=organization_id, task_id=task_id)
         if task.status in _TERMINAL_TASK_STATUSES:
             raise ConflictError("AI execution cannot start for a closed task.")
 
-        attempts = await self.repo.list_for_task(
-            organization_id=organization_id, task_id=task_id
-        )
+        attempts = await self.repo.list_for_task(organization_id=organization_id, task_id=task_id)
         execution = await self.repo.add(
             AIExecution(
                 organization_id=organization_id,
@@ -375,13 +402,9 @@ class AIExecutionService:
             AIExecutionStatus.FAILED,
             AIExecutionStatus.CANCELLED,
         }:
-            raise BadRequestError(
-                "Execution can only complete as succeeded, failed or cancelled."
-            )
+            raise BadRequestError("Execution can only complete as succeeded, failed or cancelled.")
 
-        execution = await self.repo.get(
-            organization_id=organization_id, entity_id=execution_id
-        )
+        execution = await self.repo.get(organization_id=organization_id, entity_id=execution_id)
         if execution is None:
             raise NotFoundError("The AI execution was not found.")
         if execution.status in {
@@ -415,9 +438,7 @@ class AIExecutionService:
         await self.session.refresh(execution)
         return execution
 
-    async def list_for_task(
-        self, *, organization_id: str, task_id: str
-    ) -> list[AIExecution]:
+    async def list_for_task(self, *, organization_id: str, task_id: str) -> list[AIExecution]:
         await self.task_service.get_or_404(organization_id=organization_id, task_id=task_id)
         return await self.repo.list_for_task(organization_id=organization_id, task_id=task_id)
 
@@ -437,9 +458,7 @@ class ApprovalService:
         payload: ApprovalCreate,
         requested_by_user_id: str,
     ) -> Approval:
-        task = await self.task_service.get_or_404(
-            organization_id=organization_id, task_id=task_id
-        )
+        task = await self.task_service.get_or_404(organization_id=organization_id, task_id=task_id)
         await require_user(
             self.session,
             organization_id=organization_id,
@@ -464,6 +483,7 @@ class ApprovalService:
                 target_id=payload.target_id,
                 change_summary=payload.change_summary,
                 payload=payload.payload,
+                expires_at=payload.expires_at,
             )
         )
         await self.task_service._transition(task, TaskStatus.AWAITING_APPROVAL)
@@ -511,11 +531,22 @@ class ApprovalService:
         if payload.status not in {ApprovalStatus.APPROVED, ApprovalStatus.REJECTED}:
             raise BadRequestError("An approval can only be approved or rejected.")
 
-        approval = await self.get_or_404(
-            organization_id=organization_id, approval_id=approval_id
-        )
+        approval = await self.get_or_404(organization_id=organization_id, approval_id=approval_id)
         if approval.status != ApprovalStatus.PENDING:
             raise ConflictError("The approval has already been decided.")
+        if approval.expires_at is not None and approval.expires_at <= utcnow():
+            approval.status = ApprovalStatus.EXPIRED
+            await self.session.flush()
+            await self.audit.record(
+                organization_id=organization_id,
+                action="approval.expired",
+                entity_type="approval",
+                entity_id=approval.id,
+                actor_type=ActorType.SYSTEM,
+            )
+            raise ConflictError("The approval has expired.")
+        if approval.requested_by_user_id == decided_by_user_id:
+            raise ForbiddenError("The requester cannot decide their own approval.")
         await require_user(
             self.session,
             organization_id=organization_id,
@@ -548,6 +579,21 @@ class ApprovalService:
         await self.session.refresh(approval)
         return approval
 
+    async def expire_due(self, *, limit: int = 200) -> int:
+        expired = await self.repo.list_expired(limit=limit)
+        for approval in expired:
+            approval.status = ApprovalStatus.EXPIRED
+            approval.decided_at = utcnow()
+            await self.audit.record(
+                organization_id=approval.organization_id,
+                action="approval.expired",
+                entity_type="approval",
+                entity_id=approval.id,
+                actor_type=ActorType.SYSTEM,
+            )
+        await self.session.flush()
+        return len(expired)
+
     async def record_result(
         self,
         *,
@@ -555,9 +601,7 @@ class ApprovalService:
         approval_id: str,
         payload: ApprovalResult,
     ) -> Approval:
-        approval = await self.get_or_404(
-            organization_id=organization_id, approval_id=approval_id
-        )
+        approval = await self.get_or_404(organization_id=organization_id, approval_id=approval_id)
         if approval.status != ApprovalStatus.APPROVED:
             raise ConflictError("Only an approved action can record an execution result.")
         approval.execution_result = payload.execution_result

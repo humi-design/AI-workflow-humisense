@@ -153,3 +153,23 @@ cd frontend && npm run build
   gates the protected shell. Do not add fake auth or a tenant header.
 - Docs: `docs/SECURITY.md`, `docs/DEPLOYMENT.md`, and
   `docs/LAYER_05A_SECURITY_REPORT.md`.
+
+
+## Milestone 05A–05E audit notes
+
+- `docs/MASTER_MILESTONE_AUDIT.md` is the current status matrix; do not treat
+  prepared connectors as operational.
+- Canary is implemented in `app/connectors/canary_connector.py` against the
+  documented Views Read API and fixture-tested. Live historian verification is
+  BLOCKED. Keep the adapter out of the "verified live" category until a real
+  endpoint is tested.
+- Approval requests cannot be decided by their requester. Preserve this
+  separation-of-duties check.
+- The Inbox now persists work items and approval decisions through the API.
+  Do not reintroduce local-only mutations that present as successful.
+- Cross-tab logout uses `BroadcastChannel` and never broadcasts tokens.
+- CI lives in `.github/workflows/ci.yml`; it requires MySQL, migration round
+  trip, backend/frontend tests, typecheck, build, dependency audits and
+  TruffleHog.
+- Remaining P0 work: real Canary verification, real cPanel deployment/restore
+  drill, connector management UI, documents/knowledge UI.

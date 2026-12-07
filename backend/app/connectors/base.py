@@ -38,6 +38,7 @@ class ConnectorContext(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict)
     credentials: dict[str, str] = Field(default_factory=dict, repr=False)
     correlation_id: str | None = None
+    allow_private_networks: bool = False
 
 
 class ConnectorInfo(BaseModel):
@@ -300,6 +301,7 @@ def build_context(
     config: Mapping[str, Any],
     credentials: Mapping[str, str] | None = None,
     correlation_id: str | None = None,
+    allow_private_networks: bool = False,
 ) -> ConnectorContext:
     return ConnectorContext(
         organization_id=organization_id,
@@ -307,4 +309,5 @@ def build_context(
         config=dict(config),
         credentials={key: str(value) for key, value in (credentials or {}).items()},
         correlation_id=correlation_id,
+        allow_private_networks=allow_private_networks,
     )

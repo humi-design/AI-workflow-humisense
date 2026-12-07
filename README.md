@@ -13,11 +13,12 @@ AI activity, approvals, connected systems, telemetry and knowledge), the React
 operating shell, the Layer 04 connector platform, and production-shaped
 authentication. Registration, login, rotating refresh sessions, revocation,
 logout, organization membership, invitations and organization switching are
-implemented end to end. CSV upload and signed webhooks are operational; Email,
-Microsoft Teams, Slack, WhatsApp Business, Canary Labs, ERP, CRM, custom
-manufacturing, REST, OPC-UA, MQTT and generic adapters are prepared interfaces.
-No credentials are seeded and no tenant identity is accepted from a request
-header.
+implemented end to end. CSV upload, signed webhooks, Canary Labs historian
+polling and configurable REST JSON polling are operational; Email, Microsoft
+Teams, Slack, WhatsApp Business, ERP, CRM, custom manufacturing, OPC-UA, MQTT
+and generic adapters are prepared interfaces. A labelled demo dataset can be
+seeded locally. No credentials are seeded and no tenant identity is accepted
+from a request header.
 
 ## Stack
 
@@ -174,6 +175,23 @@ Open `http://localhost:5173` and sign in with the same credentials. The
 frontend keeps the access token in memory only and restores the session with
 the HttpOnly refresh cookie.
 
+### 6. Optional: seed the labelled demo workspace
+
+The seed is idempotent and refuses to run when `ENVIRONMENT=production`.
+
+```bash
+cd backend
+python -m app.tasks.cli seed-demo
+# Rebuild the demo workspace from scratch:
+python -m app.tasks.cli seed-demo --reset
+```
+
+Demo login: `owner@humisense.demo` / `DemoPass!2345`. Every demo record is
+labelled `SIMULATED` or `DEMO` in its title or metadata. The seed creates an
+organization, owner, employees, departments, tasks, approvals, work items,
+documents, knowledge records, audit history and three connectors (CSV, Canary
+and webhook). It never uses real customer data.
+
 ## Frontend console
 
 The console is a Vite + React + TypeScript SPA with a persistent operating
@@ -187,6 +205,9 @@ shell:
 | `/copilot` | Grounded industrial copilot conversation with visible context and guardrails |
 | `/workforce` | Agent roster, capacity and governance boundaries |
 | `/companion` | Full-page companion conversation |
+| `/documents` | Document upload, version history, knowledge records and tenant-scoped search |
+| `/operations` | Task board, comments, employees, departments and the audit trail |
+| `/connectors` | Connector catalog, onboarding wizard, health, sync history and quarantine |
 | `/settings` | Organization, access, connections, notifications, appearance and platform health |
 | `/login` | Sign in to an existing account |
 | `/register` | Create an organization and its first owner |
@@ -243,9 +264,10 @@ alembic revision --autogenerate -m "describe change"  # create a new revision
 alembic downgrade -1                              # roll back one revision
 ```
 
-The latest revision (`a1b2c3d4e5f6`) adds Layer 05B: tenant SMTP and branding,
-WebAuthn passkey credentials and one-time challenges, plus step-up
-re-authentication. Layer 05A (`2645bbcf9557`) added user lock state, MFA
+The latest revision (`b2c3d4e5f6a7`) adds approval expiry timestamps and task
+comment indexes for Layer 05F. The previous revision (`a1b2c3d4e5f6`) added
+Layer 05B: tenant SMTP and branding, WebAuthn passkey credentials and one-time
+challenges, plus step-up re-authentication. Layer 05A (`2645bbcf9557`) added user lock state, MFA
 credentials and recovery codes, rate-limit buckets, revoked MFA challenges,
 durable email outbox, organization lifecycle status/history and security events.
 The initial migration creates `organizations` and `users`. The authentication
@@ -260,7 +282,7 @@ recommendations, audit events, notifications and knowledge records.
 ## Tests and quality gates
 
 ```bash
-# Backend: 115 tests against real MySQL 8 (schema is migrated automatically).
+# Backend: 127 tests against real MySQL 8 (schema is migrated automatically).
 cd backend && .venv/bin/python -m pytest
 
 # Backend lint.
@@ -268,6 +290,9 @@ cd backend && .venv/bin/ruff check .
 
 # Frontend: 27 tests (Vitest + Testing Library, real HTTP server for the client).
 cd frontend && npm test
+
+# Frontend lint, typecheck and production build.
+cd frontend && npm run lint && npm run typecheck && npm run build
 
 # Browser E2E: 2 Playwright tests (starts backend and Vite automatically).
 # One-time browser install: npx playwright install chromium
@@ -286,7 +311,7 @@ Quality gate checklist for this layer:
 | MySQL connectivity | `curl -i localhost:8000/api/v1/health/ready` | `200`, `database.status=ok` |
 | Alembic migrations | `cd backend && alembic upgrade head` | reaches head |
 | Health endpoint | `curl localhost:8000/api/v1/health/live` | `200` |
-| Tests pass | `pytest`, `npm test`, `npx playwright test` | 115 + 27 + 2 passing |
+| Tests pass | `pytest`, `npm test`, `npx playwright test` | 127 + 27 + 2 passing |
 | README setup | follow this document | reproducible |
 
 ## API surface
@@ -642,6 +667,14 @@ same environment variables and serve `frontend/dist` as static files.
 - [Development guide](docs/DEVELOPMENT.md)
 - [Deployment guide](docs/DEPLOYMENT.md)
 - [Security model](docs/SECURITY.md)
+- [Master milestone audit](docs/MASTER_MILESTONE_AUDIT.md)
+- [Database schema](docs/DATABASE_SCHEMA.md)
+- [API reference](docs/API_REFERENCE.md)
+- [Connector platform](docs/CONNECTORS.md)
+- [Testing](docs/TESTING.md)
+- [cPanel deployment checklist](docs/DEPLOYMENT_CPANEL.md)
+- [Backup and recovery](docs/BACKUP_AND_RECOVERY.md)
+- [Known limitations](docs/KNOWN_LIMITATIONS.md)
 - [Layer 05A security report](docs/LAYER_05A_SECURITY_REPORT.md)
 - [Layer 05B security report](docs/LAYER_05B_SECURITY_REPORT.md)
 
@@ -662,10 +695,13 @@ same environment variables and serve `frontend/dist` as static files.
 - The production entry bundle is ~456 kB; route-level code splitting is in
   place, with settings as the largest route chunk (~42 kB).
 - LLM providers validate configuration but do not call vendor APIs yet.
-- CSV and signed webhooks are operational. Email, Teams, Slack, WhatsApp
-  Business, Canary Labs, ERP, CRM, custom manufacturing and REST connectors are
-  prepared interfaces and return `501` until vendor adapters are implemented
-  and tested.
+- CSV, signed webhooks, Canary Labs historian polling and configurable REST
+  JSON polling are operational. Email, Teams, Slack, WhatsApp Business, ERP,
+  CRM, custom manufacturing, OPC-UA, MQTT and generic connectors are prepared
+  interfaces and return `501` until vendor adapters are implemented and tested.
+- REST polling rejects private and link-local destinations by default. Set
+  `CONNECTOR_ALLOW_PRIVATE_NETWORKS=true` only in a controlled development or
+  on-premise network.
 - Intelligence, ML, agents, workflows and memory are contracts.
 - Audit events are persisted and readable. Connector create, connect,
   disconnect, secret rotation, run completion and quarantine discard emit audit

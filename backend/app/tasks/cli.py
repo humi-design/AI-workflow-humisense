@@ -38,12 +38,16 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     limits_parser.add_argument("action", choices=["clear"])
     limits_parser.add_argument("--scope", default="register-ip")
+    demo_parser = subparsers.add_parser(
+        "seed-demo", help="Create the clearly labelled local demo tenant"
+    )
+    demo_parser.add_argument(
+        "--reset", action="store_true", help="Delete and reseed the demo tenant"
+    )
     return parser
 
 
-async def _platform_admin(
-    action: str, email: str | None, settings: Settings
-) -> int:
+async def _platform_admin(action: str, email: str | None, settings: Settings) -> int:
     from app.repositories.user import UserRepository
 
     database = Database(
@@ -103,6 +107,32 @@ async def _rate_limits(action: str, scope: str, settings: Settings) -> int:
         await database.dispose()
 
 
+async def _seed_demo(reset: bool, settings: Settings) -> int:
+    from app.demo import DEMO_PASSWORD, DEMO_SLUG, seed_demo
+
+    database = Database(
+        settings.database_url,
+        echo=settings.db_echo,
+        pool_size=settings.db_pool_size,
+        max_overflow=settings.db_max_overflow,
+        pool_recycle_seconds=settings.db_pool_recycle_seconds,
+        connect_timeout_seconds=settings.db_connect_timeout_seconds,
+    )
+    try:
+        async with database.session_factory()() as session:
+            organization_id = await seed_demo(session, settings=settings, reset=reset)
+        print(f"demo organization: {DEMO_SLUG} ({organization_id})")
+        print("demo login: owner@humisense.demo")
+        print(f"demo password: {DEMO_PASSWORD}")
+        print("all demo records are labelled SIMULATED")
+        return 0
+    except Exception:
+        logger.exception("demo_seed_failed")
+        return 1
+    finally:
+        await database.dispose()
+
+
 async def _execute(name: str, settings: Settings) -> int:
     task = get_task(name)
     if task is None:
@@ -139,6 +169,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return asyncio.run(_platform_admin(args.action, args.email, settings))
     if args.command == "rate-limits":
         return asyncio.run(_rate_limits(args.action, args.scope, settings))
+    if args.command == "seed-demo":
+        return asyncio.run(_seed_demo(args.reset, settings))
     return asyncio.run(_execute(args.name, settings))
 
 

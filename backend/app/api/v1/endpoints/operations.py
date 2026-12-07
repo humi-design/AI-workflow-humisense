@@ -2,14 +2,55 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Query
+from datetime import datetime
+
+from fastapi import APIRouter, Query, Response
 
 from app.api.deps import DbSessionDep, PrincipalDep
+from app.core.logging import get_request_id
 from app.models.enums import NotificationStatus
 from app.schemas.operations import AuditEventRead, NotificationRead, NotificationUpdate
 from app.services.operations import AuditService, NotificationService
 
 router = APIRouter(tags=["operations"])
+
+
+@router.get(
+    "/audit-events/export",
+    summary="Export audit events with a SHA-256 manifest",
+)
+async def export_audit_events(
+    principal: PrincipalDep,
+    session: DbSessionDep,
+    export_format: str = Query(default="json", alias="format", pattern="^(csv|json)$"),
+    entity_type: str | None = None,
+    entity_id: str | None = None,
+    action: str | None = None,
+    actor_user_id: str | None = None,
+    occurred_from: datetime | None = None,
+    occurred_to: datetime | None = None,
+) -> Response:
+    body, media_type, count, manifest = await AuditService(session).export(
+        organization_id=principal.organization_id,
+        export_format=export_format,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        action=action,
+        actor_user_id=actor_user_id,
+        occurred_from=occurred_from,
+        occurred_to=occurred_to,
+        actor_export_user_id=principal.user_id,
+        request_id=get_request_id(),
+    )
+    return Response(
+        content=body,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="audit-events.{export_format}"',
+            "X-Audit-Event-Count": str(count),
+            "X-Audit-Manifest-SHA256": manifest,
+        },
+    )
 
 
 @router.get(
@@ -21,6 +62,9 @@ async def list_audit_events(
     entity_type: str | None = None,
     entity_id: str | None = None,
     action: str | None = None,
+    actor_user_id: str | None = None,
+    occurred_from: datetime | None = None,
+    occurred_to: datetime | None = None,
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ) -> list[AuditEventRead]:
@@ -29,6 +73,9 @@ async def list_audit_events(
         entity_type=entity_type,
         entity_id=entity_id,
         action=action,
+        actor_user_id=actor_user_id,
+        occurred_from=occurred_from,
+        occurred_to=occurred_to,
         limit=limit,
         offset=offset,
     )

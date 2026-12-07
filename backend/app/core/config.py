@@ -84,6 +84,7 @@ class Settings(BaseSettings):
     cookie_samesite: Literal["lax", "strict", "none"] = "lax"
     cookie_domain: str | None = None
     connector_encryption_key: SecretStr | None = None
+    connector_allow_private_networks: bool = False
     trust_forwarded_headers: bool = False
     trusted_proxy_ips: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
@@ -143,6 +144,21 @@ class Settings(BaseSettings):
     email_dedup_window_minutes: int = Field(default=5, ge=0, le=1440)
     security_alert_email_enabled: bool = False
 
+    # --- Documents ---------------------------------------------------------
+    document_storage_path: str = str(BACKEND_ROOT / "var" / "documents")
+    document_max_bytes: int = Field(default=25_000_000, ge=1, le=100_000_000)
+    document_allowed_mime_types: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: [
+            "application/pdf",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "text/csv",
+            "text/plain",
+            "image/png",
+            "image/jpeg",
+        ]
+    )
+
     # --- Logging -----------------------------------------------------------
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     log_format: LogFormat = "json"
@@ -158,7 +174,13 @@ class Settings(BaseSettings):
     groq_model: str = "llama-3.3-70b-versatile"
     llm_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
 
-    @field_validator("cors_origins", "allowed_hosts", "trusted_proxy_ips", mode="before")
+    @field_validator(
+        "cors_origins",
+        "allowed_hosts",
+        "trusted_proxy_ips",
+        "document_allowed_mime_types",
+        mode="before",
+    )
     @classmethod
     def _parse_list(cls, value: object) -> object:
         return _split_csv(value)

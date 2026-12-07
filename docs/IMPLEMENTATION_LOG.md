@@ -345,3 +345,51 @@ Alembic head: a1b2c3d4e5f6; check clean; downgrade/upgrade round trip passed
 Runtime: uvicorn started; live/ready/meta returned 200
 npm audit: 0 vulnerabilities (vitest 5.1.2)
 ```
+
+## Milestone 05A–05E audit and completion (2026-12-07)
+
+### Audit
+
+- Started Docker, ran `mysql:8.4`, applied migrations to the development
+  database and ran the full baseline suite against MySQL.
+- Created `docs/MASTER_MILESTONE_AUDIT.md` with a capability-level matrix.
+- Confirmed 05A/05B authentication and tenancy are substantially complete;
+  remaining gaps are domain breadth, connector depth, management UI and
+  deployment verification.
+
+### Security and workflow changes
+
+- Rejected self-approval in `ApprovalService.decide` and added an API assertion.
+- Added invalid-issuer, wrong-algorithm, password-reset reuse, invitation reuse
+  and MFA recovery-code reuse tests.
+- Removed the Inbox local-only work-item fallback; create and approval decisions
+  now call the API, invalidate queries and surface errors.
+- Added cross-tab logout via `BroadcastChannel` without broadcasting tokens.
+- Implemented the Canary Views Read API adapter (`getUserToken`, `browseNodes`,
+  `browseTags`, `getTagData`) with fixture tests. Live historian verification is
+  BLOCKED.
+- Extended CI with frontend typecheck, fresh-database migration round trip,
+  `pip-audit`, `npm audit` and TruffleHog.
+
+### Documentation
+
+- Added `MASTER_MILESTONE_AUDIT.md`, `DATABASE_SCHEMA.md`, `API_REFERENCE.md`,
+  `CONNECTORS.md`, `TESTING.md`, `DEPLOYMENT_CPANEL.md`,
+  `BACKUP_AND_RECOVERY.md` and `KNOWN_LIMITATIONS.md`.
+- Updated `README.md`, `AGENTS.md`, `DEVELOPMENT_TRACKER.md` and `SECURITY.md`.
+
+### Verification
+
+```text
+Backend: 120 passed, 1 Starlette httpx deprecation warning
+Frontend: 27 passed in 6 files
+Frontend typecheck/build: passed
+Browser E2E: 2 passed
+Ruff: passed
+Alembic head: a1b2c3d4e5f6; development DB migrated; test DB head verified
+npm audit: 0 vulnerabilities
+Canary fixture tests: 2 passed
+```
+
+Known blockers: real Canary historian verification, real cPanel deployment and
+restore drill, connector management UI, documents/knowledge UI.

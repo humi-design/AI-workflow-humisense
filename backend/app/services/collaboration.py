@@ -2,10 +2,22 @@
 
 from __future__ import annotations
 
+import hashlib
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import NotFoundError
+from app.core.config import BACKEND_ROOT, Settings, get_settings
+from app.core.errors import (
+    BadRequestError,
+    NotFoundError,
+    PayloadTooLargeError,
+    UnsupportedMediaTypeError,
+)
 from app.models.collaboration import Conversation, Document, KnowledgeRecord, Message
+from app.models.enums import DocumentStatus
 from app.repositories.base import utcnow
 from app.repositories.collaboration import (
     ConversationRepository,
@@ -16,7 +28,9 @@ from app.repositories.collaboration import (
 from app.schemas.collaboration import (
     ConversationCreate,
     DocumentCreate,
+    DocumentUpdate,
     KnowledgeRecordCreate,
+    KnowledgeRecordUpdate,
     MessageCreate,
 )
 from app.services.validation import (
@@ -117,10 +131,299 @@ class ConversationService:
         )
 
 
+_DOCUMENT_TYPES: dict[str, tuple[str, str | None]] = {
+    "application/pdf": (".pdf", "pdf"),
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": (
+        ".docx",
+        "zip",
+    ),
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": (
+        ".xlsx",
+        "zip",
+    ),
+    "text/csv": (".csv", "text"),
+    "text/plain": (".txt", "text"),
+    "image/png": (".png", "png"),
+    "image/jpeg": (".jpg", "jpeg"),
+}
+
+
+def _validate_upload(
+    data: bytes, filename: str, content_type: str | None, settings: Settings
+) -> tuple[str, str]:
+    if not data:
+        raise BadRequestError("The uploaded document is empty.")
+    if len(data) > settings.document_max_bytes:
+        raise PayloadTooLargeError(
+            f"The document exceeds the {settings.document_max_bytes} byte limit."
+        )
+    mime = (content_type or "").split(";")[0].strip().lower()
+    if mime not in settings.document_allowed_mime_types or mime not in _DOCUMENT_TYPES:
+        raise UnsupportedMediaTypeError("This document type is not allowed.")
+    extension, magic = _DOCUMENT_TYPES[mime]
+    if not filename.lower().endswith(extension):
+        raise BadRequestError(f"The filename must use the {extension} extension.")
+    if magic == "pdf" and not data.startswith(b"%PDF"):
+        raise BadRequestError("The file is not a valid PDF.")
+    if magic == "zip" and not data.startswith(b"PK"):
+        raise BadRequestError("The file is not a valid Office document.")
+    if magic == "png" and not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise BadRequestError("The file is not a valid PNG image.")
+    if magic == "jpeg" and not data.startswith(b"\xff\xd8\xff"):
+        raise BadRequestError("The file is not a valid JPEG image.")
+    if magic == "text" and b"\x00" in data[:4096]:
+        raise BadRequestError("The file does not look like text.")
+    return mime, extension
+
+
+def _extract_text(data: bytes, mime: str) -> tuple[str | None, str]:
+    if mime not in {"text/csv", "text/plain"}:
+        return None, "not_extracted"
+    try:
+        return data.decode("utf-8-sig")[:200_000], "extracted"
+    except UnicodeDecodeError:
+        return None, "failed"
+
+
 class DocumentService:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self, session: AsyncSession, *, settings: Settings | None = None
+    ) -> None:
         self.session = session
+        self.settings = settings or get_settings()
         self.repo = DocumentRepository(session)
+        root = Path(self.settings.document_storage_path)
+        self.storage_root = (root if root.is_absolute() else BACKEND_ROOT / root).resolve()
+        self.storage_root.mkdir(parents=True, exist_ok=True)
+
+    def _write(
+        self,
+        *,
+        organization_id: str,
+        document_id: str,
+        version: int,
+        data: bytes,
+        extension: str,
+    ) -> str:
+        relative = f"{organization_id}/{document_id}/v{version}{extension}"
+        target = (self.storage_root / relative).resolve()
+        if self.storage_root not in target.parents:
+            raise BadRequestError("The document storage path is invalid.")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        return relative
+
+    def _version_entry(
+        self,
+        *,
+        version: int,
+        storage_key: str,
+        checksum: str,
+        data: bytes,
+        mime: str,
+        filename: str,
+        uploaded_by_user_id: str | None,
+    ) -> dict[str, object]:
+        return {
+            "version": version,
+            "storage_key": storage_key,
+            "checksum": checksum,
+            "size_bytes": len(data),
+            "mime_type": mime,
+            "original_filename": filename,
+            "uploaded_at": datetime.now(UTC).isoformat(),
+            "uploaded_by_user_id": uploaded_by_user_id,
+        }
+
+    async def upload(
+        self,
+        *,
+        organization_id: str,
+        data: bytes,
+        filename: str,
+        content_type: str | None,
+        title: str | None,
+        document_type: str,
+        work_item_id: str | None,
+        task_id: str | None,
+        uploaded_by_user_id: str,
+    ) -> Document:
+        mime, extension = _validate_upload(data, filename, content_type, self.settings)
+        await require_work_item(
+            self.session, organization_id=organization_id, work_item_id=work_item_id
+        )
+        await require_task(
+            self.session, organization_id=organization_id, task_id=task_id
+        )
+        document_id = str(uuid.uuid4())
+        checksum = hashlib.sha256(data).hexdigest()
+        storage_key = self._write(
+            organization_id=organization_id,
+            document_id=document_id,
+            version=1,
+            data=data,
+            extension=extension,
+        )
+        extracted_text, extraction_status = _extract_text(data, mime)
+        version = self._version_entry(
+            version=1,
+            storage_key=storage_key,
+            checksum=checksum,
+            data=data,
+            mime=mime,
+            filename=filename,
+            uploaded_by_user_id=uploaded_by_user_id,
+        )
+        document = Document(
+            id=document_id,
+            organization_id=organization_id,
+            title=title or Path(filename).stem[:255],
+            document_type=document_type,
+            source="upload",
+            source_record_id=f"upload-{document_id}",
+            mime_type=mime,
+            storage_key=storage_key,
+            checksum=checksum,
+            size_bytes=len(data),
+            status=DocumentStatus.AVAILABLE,
+            work_item_id=work_item_id,
+            task_id=task_id,
+            metadata_json={
+                "version": 1,
+                "original_filename": filename,
+                "versions": [version],
+                "extraction_status": extraction_status,
+                "searchable": extracted_text is not None,
+                "extracted_text": extracted_text,
+                "simulated": False,
+            },
+        )
+        return await self.repo.add(document)
+
+    async def upload_version(
+        self,
+        *,
+        organization_id: str,
+        document_id: str,
+        data: bytes,
+        filename: str,
+        content_type: str | None,
+        uploaded_by_user_id: str,
+    ) -> Document:
+        document = await self.get_or_404(
+            organization_id=organization_id, document_id=document_id
+        )
+        mime, extension = _validate_upload(data, filename, content_type, self.settings)
+        metadata = dict(document.metadata_json or {})
+        versions = list(metadata.get("versions") or [])
+        next_version = int(metadata.get("version") or 1) + 1
+        checksum = hashlib.sha256(data).hexdigest()
+        storage_key = self._write(
+            organization_id=organization_id,
+            document_id=document_id,
+            version=next_version,
+            data=data,
+            extension=extension,
+        )
+        extracted_text, extraction_status = _extract_text(data, mime)
+        versions.append(
+            self._version_entry(
+                version=next_version,
+                storage_key=storage_key,
+                checksum=checksum,
+                data=data,
+                mime=mime,
+                filename=filename,
+                uploaded_by_user_id=uploaded_by_user_id,
+            )
+        )
+        metadata.update(
+            {
+                "version": next_version,
+                "original_filename": filename,
+                "versions": versions,
+                "extraction_status": extraction_status,
+                "searchable": extracted_text is not None,
+                "extracted_text": extracted_text,
+            }
+        )
+        return await self.repo.update(
+            document,
+            {
+                "mime_type": mime,
+                "storage_key": storage_key,
+                "checksum": checksum,
+                "size_bytes": len(data),
+                "status": DocumentStatus.AVAILABLE,
+                "metadata_json": metadata,
+            },
+        )
+
+    def resolve_download(
+        self, document: Document, *, version: int | None = None
+    ) -> tuple[Path, str, str]:
+        metadata = document.metadata_json or {}
+        versions = metadata.get("versions") or []
+        selected = None
+        if version is not None:
+            selected = next(
+                (item for item in versions if int(item.get("version", 0)) == version),
+                None,
+            )
+            if selected is None:
+                raise NotFoundError("The document version was not found.")
+        storage_key = selected.get("storage_key") if selected else document.storage_key
+        if not storage_key:
+            raise NotFoundError("The document has no stored file.")
+        target = (self.storage_root / storage_key).resolve()
+        if self.storage_root not in target.parents or not target.is_file():
+            raise NotFoundError("The document file was not found.")
+        media_type = (
+            selected.get("mime_type")
+            if selected
+            else document.mime_type or "application/octet-stream"
+        )
+        return (
+            target,
+            str(media_type),
+            str(
+                selected.get("original_filename")
+                if selected
+                else metadata.get("original_filename") or document.title
+            ),
+        )
+
+    async def update(
+        self,
+        *,
+        organization_id: str,
+        document_id: str,
+        payload: DocumentUpdate,
+    ) -> Document:
+        document = await self.get_or_404(
+            organization_id=organization_id, document_id=document_id
+        )
+        await require_work_item(
+            self.session,
+            organization_id=organization_id,
+            work_item_id=payload.work_item_id,
+        )
+        await require_task(
+            self.session, organization_id=organization_id, task_id=payload.task_id
+        )
+        values = payload.model_dump(exclude_unset=True)
+        if "metadata_json" in values and values["metadata_json"] is not None:
+            values["metadata_json"] = {
+                **(document.metadata_json or {}),
+                **values["metadata_json"],
+            }
+        return await self.repo.update(document, values)
+
+    async def delete(self, *, organization_id: str, document_id: str) -> None:
+        document = await self.get_or_404(
+            organization_id=organization_id, document_id=document_id
+        )
+        await self.repo.soft_delete(document)
 
     async def create(
         self, *, organization_id: str, payload: DocumentCreate
@@ -138,10 +441,22 @@ class DocumentService:
         )
 
     async def list(
-        self, *, organization_id: str, limit: int = 50, offset: int = 0
+        self,
+        *,
+        organization_id: str,
+        query: str | None = None,
+        document_type: str | None = None,
+        status: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
     ) -> list[Document]:
-        return await self.repo.list(
-            organization_id=organization_id, limit=limit, offset=offset
+        return await self.repo.search(
+            organization_id=organization_id,
+            query=query,
+            document_type=document_type,
+            status=status,
+            limit=limit,
+            offset=offset,
         )
 
     async def get_or_404(self, *, organization_id: str, document_id: str) -> Document:
@@ -179,11 +494,59 @@ class KnowledgeService:
         )
 
     async def list(
-        self, *, organization_id: str, limit: int = 50, offset: int = 0
+        self,
+        *,
+        organization_id: str,
+        query: str | None = None,
+        knowledge_type: str | None = None,
+        status: str | None = None,
+        tag: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
     ) -> list[KnowledgeRecord]:
-        return await self.repo.list(
-            organization_id=organization_id, limit=limit, offset=offset
+        return await self.repo.search(
+            organization_id=organization_id,
+            query=query,
+            knowledge_type=knowledge_type,
+            status=status,
+            tag=tag,
+            limit=limit,
+            offset=offset,
         )
+
+    async def update(
+        self,
+        *,
+        organization_id: str,
+        record_id: str,
+        payload: KnowledgeRecordUpdate,
+    ) -> KnowledgeRecord:
+        record = await self.get_or_404(
+            organization_id=organization_id, record_id=record_id
+        )
+        await require_document(
+            self.session,
+            organization_id=organization_id,
+            document_id=payload.document_id,
+        )
+        await require_work_item(
+            self.session,
+            organization_id=organization_id,
+            work_item_id=payload.work_item_id,
+        )
+        await require_task(
+            self.session, organization_id=organization_id, task_id=payload.task_id
+        )
+        values = payload.model_dump(exclude_unset=True)
+        if values.get("content") is not None or values.get("title") is not None:
+            values["version"] = record.version + 1
+        return await self.repo.update(record, values)
+
+    async def delete(self, *, organization_id: str, record_id: str) -> None:
+        record = await self.get_or_404(
+            organization_id=organization_id, record_id=record_id
+        )
+        await self.repo.soft_delete(record)
 
     async def get_or_404(
         self, *, organization_id: str, record_id: str

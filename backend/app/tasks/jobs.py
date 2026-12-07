@@ -7,6 +7,7 @@ import logging
 from app.connectors.bootstrap import build_connector_registry
 from app.services.email import EmailDispatcher
 from app.services.ingestion import ConnectorIngestionService
+from app.services.work import ApprovalService
 from app.tasks.registry import TaskContext, register_task
 
 logger = logging.getLogger(__name__)
@@ -56,4 +57,18 @@ async def dispatch_email_outbox(context: TaskContext) -> None:
             "sent": result.sent,
             "failed": result.failed,
         },
+    )
+
+
+@register_task(
+    "approval-expiry",
+    "Mark pending approvals past their expiration timestamp as expired.",
+)
+async def expire_approvals(context: TaskContext) -> None:
+    async with context.database.session_factory()() as session:
+        expired = await ApprovalService(session).expire_due(limit=500)
+        await session.commit()
+    context.logger.info(
+        "task_completed",
+        extra={"event": "task_completed", "task": "approval-expiry", "expired": expired},
     )

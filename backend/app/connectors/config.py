@@ -70,6 +70,16 @@ class WhatsAppConnectorConfig(ConnectorConfigBase):
 class CanaryConnectorConfig(ConnectorConfigBase):
     base_url: str | None = Field(default=None, max_length=255)
     site_id: str | None = Field(default=None, max_length=255)
+    tags: list[str] = Field(default_factory=list, max_length=200)
+    path: str = Field(default="", max_length=255)
+    deep: bool = True
+    search: str = Field(default="", max_length=255)
+    start_time: str | None = Field(default=None, max_length=80)
+    end_time: str | None = Field(default=None, max_length=80)
+    aggregate_name: str | None = Field(default=None, max_length=80)
+    aggregate_interval: str | None = Field(default=None, max_length=40)
+    include_quality: bool = True
+    max_size: int = Field(default=5000, ge=1, le=100_000)
 
 
 class ErpConnectorConfig(ConnectorConfigBase):
@@ -103,10 +113,26 @@ class OtherConnectorConfig(ConnectorConfigBase):
 
 
 class RestConnectorConfig(ConnectorConfigBase):
-    base_url: str | None = Field(default=None, max_length=255)
-    path: str | None = Field(default=None, max_length=255)
-    method: str = Field(default="GET", max_length=10)
+    base_url: str = Field(min_length=8, max_length=500)
+    path: str = Field(default="", max_length=500)
+    method: str = Field(default="GET", pattern="^(GET|POST)$")
+    auth_type: str = Field(default="none", pattern="^(none|api_key|bearer|basic)$")
+    api_key_header: str = Field(default="X-API-Key", max_length=80)
+    headers: dict[str, str] = Field(default_factory=dict)
+    query_params: dict[str, str] = Field(default_factory=dict)
+    records_path: str | None = Field(default=None, max_length=120)
+    id_field: str = Field(default="id", max_length=80)
+    title_field: str = Field(default="title", max_length=80)
+    description_field: str = Field(default="description", max_length=80)
+    occurred_at_field: str = Field(default="occurred_at", max_length=80)
+    event_type: str = Field(default="rest.record", min_length=1, max_length=80)
+    source: str = Field(default="rest", min_length=1, max_length=80)
+    cursor_param: str | None = Field(default=None, max_length=80)
     cursor_field: str | None = Field(default=None, max_length=80)
+    page_size_param: str | None = Field(default=None, max_length=80)
+    page_size: int = Field(default=100, ge=1, le=1000)
+    max_pages: int = Field(default=1, ge=1, le=20)
+    timeout_seconds: float = Field(default=15.0, gt=0, le=120)
 
 
 PreparedConfig = (
@@ -114,7 +140,6 @@ PreparedConfig = (
     | TeamsConnectorConfig
     | SlackConnectorConfig
     | WhatsAppConnectorConfig
-    | CanaryConnectorConfig
     | ErpConnectorConfig
     | CrmConnectorConfig
     | CustomConnectorConfig

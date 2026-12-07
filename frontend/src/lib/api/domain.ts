@@ -38,6 +38,7 @@ export interface ApiApproval {
   target_id: string | null;
   change_summary: string | null;
   status: string;
+  expires_at: string | null;
   created_at: string;
 }
 
@@ -105,6 +106,18 @@ export async function fetchApprovals(): Promise<ApiApproval[]> {
   return apiFetch<ApiApproval[]>("/approvals?limit=100", { headers: getAuthHeaders() });
 }
 
+export async function decideApproval(
+  approvalId: string,
+  decision: "approved" | "rejected",
+  decisionNote?: string,
+): Promise<ApiApproval> {
+  return apiFetch<ApiApproval>(`/approvals/${approvalId}/decision`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+    body: JSON.stringify({ status: decision, decision_note: decisionNote }),
+  });
+}
+
 export async function fetchProductionLines(): Promise<ApiProductionLine[]> {
   return apiFetch<ApiProductionLine[]>("/production-lines?limit=100", {
     headers: getAuthHeaders(),
@@ -165,6 +178,7 @@ export function mapApproval(item: ApiApproval): Approval {
     risk: "medium",
     summary: item.change_summary ?? `${item.target_type} change awaiting review.`,
     status: item.status as ApprovalStatus,
+    expiresAt: item.expires_at,
   };
 }
 

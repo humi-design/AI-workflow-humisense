@@ -344,6 +344,11 @@ async def test_password_reset_revokes_sessions_and_changes_password(
         json={"token": raw, "new_password": "new-correct-horse-battery"},
     )
     assert confirm.status_code == 200, confirm.text
+    replay = client.post(
+        "/api/v1/auth/password-reset/confirm",
+        json={"token": raw, "new_password": "another-correct-horse"},
+    )
+    assert replay.status_code == 400
     assert (
         client.get(
             "/api/v1/auth/me", headers=_headers(registered["access_token"])
@@ -409,6 +414,11 @@ async def test_invitation_acceptance_creates_active_membership(
     assert accepted.json()["organization"]["id"] == registered["organization"]["id"]
     memberships = accepted.json()["memberships"]
     assert any(item["user_id"] == accepted.json()["user"]["id"] for item in memberships)
+    replay = client.post(
+        "/api/v1/auth/invitations/accept",
+        json={"token": raw, "password": "invitee-correct-horse"},
+    )
+    assert replay.status_code == 400
 
 
 async def test_existing_user_can_accept_invitation_to_second_organization(

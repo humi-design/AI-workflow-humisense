@@ -3,6 +3,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { useShell } from "@/components/layout/shell-context";
+import { formatRelative } from "@/lib/format";
 import { DataTable, type DataTableColumn } from "@/components/shell/data-table";
 import { Dialog } from "@/components/shell/dialog";
 import { FilterBar, FilterSelect, SearchField } from "@/components/shell/filter-bar";
@@ -19,7 +20,12 @@ import { SourceBadge, SourceNote } from "@/components/shell/source-badge";
 import { StatusIndicator } from "@/components/shell/status-indicator";
 import { Button } from "@/components/ui/button";
 import type { Approval, WorkItem, WorkItemPriority } from "@/lib/demo-data";
-import { useApprovals, useCreateWorkItem, useWorkItems } from "@/lib/hooks/use-workspace-data";
+import {
+  useApprovals,
+  useCreateWorkItem,
+  useDecideApproval,
+  useWorkItems,
+} from "@/lib/hooks/use-workspace-data";
 
 const SOURCE_OPTIONS = [
   { value: "all", label: "All sources" },
@@ -203,8 +209,8 @@ function NewWorkItemDialog({
         </div>
         {error ? <p className="text-xs leading-5 text-destructive">{error}</p> : null}
         <p className="border-t pt-3 text-[11px] leading-5 text-muted-foreground">
-          Demo mode stores this item locally for the session. With a live session token, it is sent to
-          <span className="font-mono"> POST /work-items</span>.
+          The work item is persisted through <span className="font-mono">POST /work-items</span> and
+          attributed to your signed session.
         </p>
       </form>
     </Dialog>
@@ -305,9 +311,14 @@ function ApprovalDialog({
       </div>
       <p className="mt-4 text-sm leading-6 text-muted-foreground">{approval.summary}</p>
       <div className="mt-5 border border-warning/30 bg-warning/5 px-4 py-3 text-xs leading-5 text-muted-foreground">
-        Approval decisions are consequential. In this shell, decisions are recorded locally and are
-        clearly marked as demo actions until the authentication and audit slice is connected.
+        Approval decisions are consequential. This decision is sent to the API, checked against
+        your permissions, expiration and separation of duties, and written to the audit trail.
       </div>
+      {approval.expiresAt ? (
+        <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+          Expires {formatRelative(approval.expiresAt)}
+        </p>
+      ) : null}
     </Dialog>
   );
 }
@@ -322,13 +333,12 @@ export function InboxPage() {
   const [status, setStatus] = useState("all");
   const [priority, setPriority] = useState("all");
   const [createOpen, setCreateOpen] = useState(false);
-  const [localItems, setLocalItems] = useState<WorkItem[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
-  const [decisions, setDecisions] = useState<Record<string, "approved" | "rejected">>({});
+  const decide = useDecideApproval();
 
   const selectedWorkId = searchParams.get("work");
   const selectedApprovalId = searchParams.get("approval");
-  const allItems = [...localItems, ...workItems.data];
+  const allItems = workItems.data;
   const selectedWork = allItems.find((item) => item.id === selectedWorkId) ?? null;
   const selectedApproval = approvals.data.find((approval) => approval.id === selectedApprovalId) ?? null;
   const activeFilters = [source !== "all", status !== "all", priority !== "all"].filter(Boolean).length;
@@ -485,15 +495,15 @@ export function InboxPage() {
         />
         <div className="mt-4 divide-y border-t">
           {approvals.data.map((approval) => {
-            const decision = decisions[approval.id];
+            const decided = approval.status !== "pending" ? approval.status : null;
             return (
               <div key={approval.id} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-[9px] text-muted-foreground">{approval.code}</span>
                     <RiskLabel risk={approval.risk} />
-                    {decision ? (
-                      <StatusIndicator tone={decision === "approved" ? "ok" : "critical"} label={decision} />
+                    {decided ? (
+                      <StatusIndicator tone={decided === "approved" ? "ok" : "critical"} label={decided} />
                     ) : null}
                   </div>
                   <p className="mt-1 text-sm font-medium">{approval.title}</p>
@@ -510,9 +520,9 @@ export function InboxPage() {
                     next.delete("work");
                     setSearchParams(next);
                   }}
-                  disabled={Boolean(decision)}
+                  disabled={Boolean(decided)}
                 >
-                  {decision ? "Decision recorded" : "Review"}
+                  {decided ? "Decision recorded" : "Review"}
                 </Button>
               </div>
             );
@@ -523,13 +533,8 @@ export function InboxPage() {
       <NewWorkItemDialog
         open={createOpen}
         onOpenChange={setCreateOpen}
-        onCreated={(item) => {
-          setLocalItems((current) => [item, ...current]);
-          setNotice(
-            workItems.source === "live"
-              ? "Work item created. The live queue will refresh."
-              : "Work item saved locally for this demo session.",
-          );
+        onCreated={() => {
+          setNotice("Work item created. The live queue will refresh.");
         }}
       />
 
@@ -549,9 +554,22 @@ export function InboxPage() {
           approval={selectedApproval}
           onClose={closeDialog}
           onDecision={(decision) => {
-            setDecisions((current) => ({ ...current, [selectedApproval.id]: decision }));
-            setNotice(`Demo approval ${decision}. Connect the audit slice to persist this decision.`);
-            closeDialog();
+            decide.mutate(
+              { approvalId: selectedApproval.id, decision },
+              {
+                onSuccess: () => {
+                  setNotice(`Approval ${decision}. The decision was recorded and audited.`);
+                  closeDialog();
+                },
+                onError: (cause) => {
+                  setNotice(
+                    cause instanceof Error
+                      ? cause.message
+                      : "The approval decision could not be recorded.",
+                  );
+                },
+              },
+            );
           }}
         />
       ) : null}

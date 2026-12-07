@@ -20,6 +20,7 @@ dist/
 # Node
 node_modules/
 frontend/dist/
+backend/var/
 .vite/
 *.tsbuildinfo
 frontend/test-results/

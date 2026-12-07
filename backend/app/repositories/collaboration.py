@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from app.models.collaboration import Conversation, Document, KnowledgeRecord, Message
 from app.models.enums import ConversationStatus
@@ -60,6 +60,39 @@ class MessageRepository(BaseRepository[Message]):
 class DocumentRepository(BaseRepository[Document]):
     model = Document
 
+    async def search(
+        self,
+        *,
+        organization_id: str,
+        query: str | None = None,
+        document_type: str | None = None,
+        status: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[Document]:
+        conditions = self._scoped_where(organization_id)
+        if query:
+            pattern = f"%{query.strip()}%"
+            conditions.append(
+                or_(
+                    Document.title.like(pattern),
+                    Document.source.like(pattern),
+                    Document.document_type.like(pattern),
+                )
+            )
+        if document_type:
+            conditions.append(Document.document_type == document_type)
+        if status:
+            conditions.append(Document.status == status)
+        stmt = (
+            select(Document)
+            .where(*conditions)
+            .order_by(Document.created_at.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
+
     async def get_by_source(
         self, *, organization_id: str, source: str, source_record_id: str
     ) -> Document | None:
@@ -73,6 +106,43 @@ class DocumentRepository(BaseRepository[Document]):
 
 class KnowledgeRecordRepository(BaseRepository[KnowledgeRecord]):
     model = KnowledgeRecord
+
+    async def search(
+        self,
+        *,
+        organization_id: str,
+        query: str | None = None,
+        knowledge_type: str | None = None,
+        status: str | None = None,
+        tag: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[KnowledgeRecord]:
+        conditions = self._scoped_where(organization_id)
+        if query:
+            pattern = f"%{query.strip()}%"
+            conditions.append(
+                or_(
+                    KnowledgeRecord.title.like(pattern),
+                    KnowledgeRecord.content.like(pattern),
+                    KnowledgeRecord.summary.like(pattern),
+                )
+            )
+        if knowledge_type:
+            conditions.append(KnowledgeRecord.knowledge_type == knowledge_type)
+        if status:
+            conditions.append(KnowledgeRecord.status == status)
+        stmt = (
+            select(KnowledgeRecord)
+            .where(*conditions)
+            .order_by(KnowledgeRecord.updated_at.desc())
+            .limit(limit * 4 if tag else limit)
+            .offset(offset)
+        )
+        rows = list((await self._session.execute(stmt)).scalars().all())
+        if tag:
+            rows = [row for row in rows if tag in (row.tags or [])][:limit]
+        return rows
 
     async def get_by_source(
         self, *, organization_id: str, source: str, source_record_id: str

@@ -312,6 +312,7 @@ class ConnectorService:
             config=connector.config,
             credentials=credentials,
             correlation_id=correlation_id,
+            allow_private_networks=self.settings.connector_allow_private_networks,
         )
 
     async def health(

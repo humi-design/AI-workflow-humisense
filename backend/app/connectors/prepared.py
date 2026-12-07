@@ -16,7 +16,6 @@ from app.connectors.base import (
     RawRecord,
 )
 from app.connectors.config import (
-    CanaryConnectorConfig,
     CrmConnectorConfig,
     CustomConnectorConfig,
     EmailConnectorConfig,
@@ -110,17 +109,6 @@ class WhatsAppConnector(PreparedConnector):
     credential_fields = ("access_token", "app_secret", "verify_token")
     supports_webhook = True
     config_model = WhatsAppConnectorConfig
-
-
-class CanaryConnector(PreparedConnector):
-    key = "canary"
-    connector_type = ConnectorType.CANARY
-    display_name = "Canary Labs"
-    description = "Historian tag and event retrieval from Canary Labs."
-    capabilities = frozenset({ConnectorCapability.READ, ConnectorCapability.POLL})
-    credential_fields = ("username", "password")
-    supports_polling = True
-    config_model = CanaryConnectorConfig
 
 
 class ErpConnector(PreparedConnector):
