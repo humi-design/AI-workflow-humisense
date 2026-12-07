@@ -157,8 +157,10 @@ cd frontend && npm run build
 
 ## Milestone 05A–05E audit notes
 
-- `docs/MASTER_MILESTONE_AUDIT.md` is the current status matrix; do not treat
-  prepared connectors as operational.
+- `docs/MASTER_MILESTONE_AUDIT.md` is the historical status matrix. CSV,
+  webhook, Canary (fixture-tested) and REST polling are operational; Email,
+  Teams, Slack, WhatsApp, ERP, CRM, OPC-UA, MQTT, custom and other connectors
+  are still prepared interfaces.
 - Canary is implemented in `app/connectors/canary_connector.py` against the
   documented Views Read API and fixture-tested. Live historian verification is
   BLOCKED. Keep the adapter out of the "verified live" category until a real
@@ -171,5 +173,12 @@ cd frontend && npm run build
 - CI lives in `.github/workflows/ci.yml`; it requires MySQL, migration round
   trip, backend/frontend tests, typecheck, build, dependency audits and
   TruffleHog.
+- Layer 05F completed connector management, connector detail, documents,
+  knowledge, people/departments, task comments and audit UI. The REST adapter
+  validates every URL and redirect against private/link-local/metadata ranges;
+  `CONNECTOR_ALLOW_PRIVATE_NETWORKS` must stay false on public hosts.
+- Demo data is seeded by `python -m app.tasks.cli seed-demo` (idempotent,
+  production-guarded, every record labelled SIMULATED). Do not seed it in
+  production.
 - Remaining P0 work: real Canary verification, real cPanel deployment/restore
-  drill, connector management UI, documents/knowledge UI.
+  drill, and live vendor adapters for the remaining prepared connectors.
