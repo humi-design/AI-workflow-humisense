@@ -263,35 +263,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index(
-        "ix_copilot_knowledge_links_organization_id", table_name="copilot_knowledge_links"
-    )
-    op.drop_index("ix_copilot_knowledge_org_asset", table_name="copilot_knowledge_links")
-    op.drop_index("ix_copilot_knowledge_org_document", table_name="copilot_knowledge_links")
     op.drop_table("copilot_knowledge_links")
-
-    op.drop_index("ix_copilot_actions_organization_id", table_name="copilot_actions")
-    op.drop_index("ix_copilot_actions_org_approval", table_name="copilot_actions")
-    op.drop_index("ix_copilot_actions_org_conversation", table_name="copilot_actions")
-    op.drop_index("ix_copilot_actions_org_created", table_name="copilot_actions")
-    op.drop_index("ix_copilot_actions_org_status", table_name="copilot_actions")
     op.drop_table("copilot_actions")
-
-    op.drop_index(
-        "ix_copilot_recommendations_organization_id", table_name="copilot_recommendations"
-    )
-    op.drop_index("ix_copilot_rec_org_status", table_name="copilot_recommendations")
-    op.drop_index("ix_copilot_rec_org_investigation", table_name="copilot_recommendations")
     op.drop_table("copilot_recommendations")
-
-    op.drop_index("ix_copilot_evidence_organization_id", table_name="copilot_evidence")
-    op.drop_index("ix_copilot_evidence_evidence_id", table_name="copilot_evidence")
-    op.drop_index("ix_copilot_evidence_org_source", table_name="copilot_evidence")
-    op.drop_index("ix_copilot_evidence_org_investigation", table_name="copilot_evidence")
     op.drop_table("copilot_evidence")
-
-    op.drop_index("ix_copilot_investigations_organization_id", table_name="copilot_investigations")
-    op.drop_index("ix_copilot_inv_org_conversation", table_name="copilot_investigations")
-    op.drop_index("ix_copilot_inv_org_asset_created", table_name="copilot_investigations")
-    op.drop_index("ix_copilot_inv_org_user_created", table_name="copilot_investigations")
     op.drop_table("copilot_investigations")
