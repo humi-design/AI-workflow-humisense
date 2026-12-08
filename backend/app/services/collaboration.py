@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import html
+import io
+import re
 import uuid
+import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -87,12 +91,15 @@ class ConversationService:
         organization_id: str,
         conversation_id: str,
         payload: MessageCreate,
-        sender_user_id: str,
+        sender_user_id: str | None,
     ) -> Message:
         conversation = await self.get_or_404(
             organization_id=organization_id, conversation_id=conversation_id
         )
-        await require_user(self.session, organization_id=organization_id, user_id=sender_user_id)
+        if sender_user_id is not None:
+            await require_user(
+                self.session, organization_id=organization_id, user_id=sender_user_id
+            )
         sequence = await self.messages.next_sequence(
             organization_id=organization_id, conversation_id=conversation_id
         )
@@ -110,6 +117,7 @@ class ConversationService:
         )
         conversation.last_message_at = utcnow()
         await self.session.flush()
+        await self.session.refresh(conversation)
         return message
 
     async def list_messages(self, *, organization_id: str, conversation_id: str) -> list[Message]:
@@ -165,12 +173,35 @@ def _validate_upload(
 
 
 def _extract_text(data: bytes, mime: str) -> tuple[str | None, str]:
-    if mime not in {"text/csv", "text/plain"}:
-        return None, "not_extracted"
-    try:
-        return data.decode("utf-8-sig")[:200_000], "extracted"
-    except UnicodeDecodeError:
-        return None, "failed"
+    if mime in {"text/csv", "text/plain"}:
+        try:
+            return data.decode("utf-8-sig")[:200_000], "extracted"
+        except UnicodeDecodeError:
+            return None, "failed"
+    if mime == "application/pdf":
+        try:
+            from pypdf import PdfReader
+        except ImportError:  # pragma: no cover - dependency is declared
+            return None, "dependency_missing"
+        try:
+            reader = PdfReader(io.BytesIO(data))
+            pages = [(page.extract_text() or "").strip() for page in reader.pages[:200]]
+            text = "\n\n".join(
+                f"[page {index + 1}]\n{page}" for index, page in enumerate(pages) if page
+            )
+            return text[:200_000] or None, "extracted" if text else "empty"
+        except Exception:  # noqa: BLE001 - malformed documents must not break upload
+            return None, "failed"
+    if mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                raw = archive.read("word/document.xml").decode("utf-8", errors="ignore")
+            text = html.unescape(re.sub(r"<[^>]+>", " ", raw))
+            text = re.sub(r"\s+", " ", text).strip()
+            return text[:200_000] or None, "extracted" if text else "empty"
+        except (KeyError, zipfile.BadZipFile, OSError):
+            return None, "failed"
+    return None, "not_extracted"
 
 
 class DocumentService:

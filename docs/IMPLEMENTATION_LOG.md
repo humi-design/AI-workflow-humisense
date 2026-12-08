@@ -393,3 +393,65 @@ Canary fixture tests: 2 passed
 
 Known blockers: real Canary historian verification, real cPanel deployment and
 restore drill, connector management UI, documents/knowledge UI.
+
+## Layer 06 — ML intelligence (2026-12-07)
+
+### Backend
+
+- Added `app/ml/contracts.py`, `adapter.py`, `assessment.py`, `methods.py`,
+  `features.py`, `anomaly.py`, `forecasting.py`, `drift.py`, `findings.py`,
+  `artifacts.py`, `registry.py`, `training.py`, `inference.py` and
+  `synthetic.py`.
+- Added `ml_intelligence` API routes, ML schemas, `ML_OPERATE` permission,
+  `ml-training` cron task and `app/cli/ml_synthetic.py`.
+- Added migration `e2b3c4d5e6f7` for model evaluations, reference distributions,
+  training jobs, inference logs, quality reports, findings, feedback, suppressed
+  findings and method recommendations.
+- Findings support dedupe, cooldown, per-machine hourly caps, suppression
+  counters, acknowledgement, resolution and feedback. Feedback does not retrain
+  or promote automatically.
+- Model registry lifecycle is `trained -> shadow -> active -> retired`, with one
+  active version per scope, audit events and explicit rollback. Isolation Forest
+  artifacts are SHA-256 verified before loading.
+- Forecasting uses chronological holdouts and a seasonal-naive baseline.
+  Classifiers are gated and return no probability until labelled data is
+  eligible. Drift uses PSI and KS monitoring only.
+
+### Frontend
+
+- Added `/ml` route, navigation entry and `src/pages/ml-intelligence.tsx`:
+  assessment, anomaly scan, forecast, production trend, findings review,
+  feedback/acknowledge/resolve, model training and lifecycle actions.
+- Added typed ML client functions and tests in `src/lib/api/ai.test.ts`.
+
+### Verification
+
+```text
+Backend: 160 passed, 1 Starlette httpx deprecation warning
+Frontend: 31 passed in 8 files
+Frontend lint/typecheck/build: passed
+Ruff: passed
+Alembic head: e2b3c4d5e6f7
+Health: /api/v1/health/live and /ready return 200 with database ok
+Unauthenticated /api/v1/ml/overview returns 401
+```
+
+Known blockers: no labelled industrial validation set for anomaly precision or
+supervised classification; no live customer historian or cPanel deployment was
+used for this layer.
+
+## Layer 07 — Industrial Copilot (2026-12-07)
+
+Implemented an evidence-grounded industrial decision-support surface. Python
+resolves tenant scope, intent, time windows, facts and calculations before an
+optional provider call. Evidence records preserve provenance, quality, synthetic
+flags and limitations; missing sources are reported as `no_data` or
+`unavailable`. LLM output is schema-validated and cited evidence IDs are filtered
+to the retrieved set, with a deterministic fallback when no provider is
+configured.
+
+Actions are drafts. Submission creates a task and an existing approval; approval
+requires a different user with `approval.decide`; editing cancels the old
+approval. External email/Teams delivery remains unsupported until a connector is
+approved. Added knowledge ingestion with PDF/DOCX extraction, Gemini support,
+migration `f3c4d5e6a7b8`, permissions, CLI sync, API and `/copilot` UI.

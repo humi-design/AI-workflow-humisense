@@ -1,5 +1,6 @@
 import {
   Antenna,
+  Cpu,
   Factory,
   House,
   Inbox,
@@ -65,6 +66,12 @@ export const NAV_SECTIONS: NavSection[] = [
         label: "Industrial Copilot",
         description: "Ask grounded questions about the operation.",
         icon: ScanLine,
+      },
+      {
+        to: "/ml",
+        label: "ML Intelligence",
+        description: "Data quality, anomalies, forecasts and model registry.",
+        icon: Cpu,
       },
       {
         to: "/workforce",

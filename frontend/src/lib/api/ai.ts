@@ -1,7 +1,7 @@
 import { apiFetch } from "./client";
 import { getAuthHeaders } from "./session";
 
-export type LlmProviderName = "openai" | "anthropic" | "groq";
+export type LlmProviderName = "openai" | "anthropic" | "groq" | "gemini";
 
 export interface LlmProvider {
   id: string;
@@ -101,15 +101,146 @@ export interface MlModel {
   version: string;
   status: string;
   framework: string;
-  feature_names: string[];
-  parameters_json: Record<string, unknown>;
-  metrics_json: Record<string, unknown>;
-  training_window_start: string | null;
-  training_window_end: string | null;
-  training_row_count: number;
-  trained_at: string | null;
-  metadata_json: Record<string, unknown>;
+  feature_names?: string[];
+  feature_list?: string[];
+  parameters_json?: Record<string, unknown>;
+  hyperparameters?: Record<string, unknown>;
+  metrics_json?: Record<string, unknown>;
+  evaluation_metrics?: Record<string, unknown>;
+  training_window_start?: string | null;
+  training_window_end?: string | null;
+  training_row_count?: number;
+  trained_at?: string | null;
+  metadata_json?: Record<string, unknown>;
+  deployment_status?: string;
+  scope_type?: string;
+  machine_id?: string | null;
+  tag_id?: string | null;
+  artifact_path?: string | null;
+  artifact_checksum_sha256?: string | null;
+  data_is_synthetic?: boolean;
   created_at: string;
+}
+
+export type MlSeverity = "informational" | "low" | "medium" | "high" | "critical";
+
+export interface MlFinding {
+  id: string;
+  tenant_id: string;
+  finding_type: string;
+  severity: MlSeverity;
+  status: string;
+  machine_id: string | null;
+  site: string | null;
+  production_line_id: string | null;
+  tag_id: string | null;
+  sensor_name: string | null;
+  score: number | null;
+  evidence: Record<string, unknown>;
+  model_name: string | null;
+  model_version: string | null;
+  detected_at: string | null;
+  created_at: string;
+  confidence_note: string;
+  limitations: string;
+  synthetic: boolean;
+  dedupe_key: string;
+  suppressed_count: number;
+  acknowledged_at: string | null;
+  resolved_at: string | null;
+}
+
+export interface MlFindingList {
+  items: MlFinding[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface MlOverview {
+  machines_assessed: number;
+  sensors_analyzed: number;
+  active_models: number;
+  open_findings: number;
+  high_severity_findings: number;
+  suppressed_findings: number;
+  drift_alerts: number;
+  last_analysis_at: string | null;
+  synthetic_data_visible: boolean;
+}
+
+export interface MlAssessment {
+  status: string;
+  objective: string;
+  datasets: Array<{
+    tag_id: string;
+    machine_id: string | null;
+    sensor_name: string;
+    unit: string | null;
+    synthetic: boolean;
+    assessment: {
+      status: string;
+      reason: string | null;
+      reasons: string[];
+      recommended_action: string | null;
+      recommendations: string[];
+      profile: Record<string, unknown>;
+    };
+    quality?: MlQualityReport;
+  }>;
+}
+
+export interface MlQualityReport {
+  status: string;
+  issues: string[];
+  limitations: string;
+  profile: {
+    observation_count: number;
+    missing_percentage: number;
+    duplicate_percentage: number;
+    invalid_count: number;
+    stuck: boolean;
+    outlier_count: number;
+    sampling_interval_seconds: number | null;
+    variance: number | null;
+    quality_counts: Record<string, number>;
+  };
+}
+
+export interface MlForecastResult {
+  status: string;
+  method?: string;
+  reason?: string;
+  forecast: Array<{ timestamp: string; value: number }>;
+  evaluation?: {
+    chronological: boolean;
+    metrics: Record<string, number>;
+    baseline_metrics: Record<string, number>;
+    accepted: boolean;
+  };
+  findings?: string[];
+}
+
+export interface MlTrainingJob {
+  job_id: string;
+  model_name: string;
+  model_type: string;
+  status: string;
+  progress: number;
+  result: Record<string, unknown>;
+  error_message: string | null;
+  created_at: string;
+}
+
+export interface MlDriftResult {
+  status: string;
+  drift: boolean;
+  reason: string;
+  psi?: number;
+  ks_statistic?: number;
+  ks_pvalue?: number;
+  reference?: Record<string, number>;
+  current?: Record<string, number>;
 }
 
 export interface MlPrediction {
@@ -320,6 +451,214 @@ export async function trainMlModel(input: {
     headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
+}
+
+export async function fetchMlOverview(): Promise<MlOverview> {
+  return apiFetch<MlOverview>("/ml/overview", { headers: getAuthHeaders() });
+}
+
+export async function fetchMlHealth(): Promise<Record<string, unknown>> {
+  return apiFetch<Record<string, unknown>>("/ml/health", { headers: getAuthHeaders() });
+}
+
+export async function fetchMlFindings(params?: {
+  machine_id?: string;
+  finding_type?: string;
+  severity?: string;
+  status?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<MlFindingList> {
+  const query = new URLSearchParams();
+  Object.entries(params ?? {}).forEach(([key, value]) => {
+    if (value !== undefined && value !== "") query.set(key, String(value));
+  });
+  const suffix = query.toString() ? `?${query.toString()}` : "";
+  return apiFetch<MlFindingList>(`/ml/findings${suffix}`, { headers: getAuthHeaders() });
+}
+
+export async function assessMlData(input: {
+  machine_id?: string;
+  tag_id?: string;
+  start?: string;
+  end?: string;
+  objective?: string;
+}): Promise<MlAssessment> {
+  return apiFetch<MlAssessment>("/ml/assessment", {
+    method: "POST",
+    headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchMlMethodRecommendations(input: {
+  machine_id?: string;
+  tag_id?: string;
+  objective?: string;
+  labelled_rows?: number;
+  positive_labels?: number;
+  negative_labels?: number;
+  existing_model?: boolean;
+}): Promise<{ status: string; recommendations: Array<Record<string, unknown>> }> {
+  return apiFetch("/ml/method-recommendations", {
+    method: "POST",
+    headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchMlDataQuality(
+  machineId: string,
+): Promise<{ machine_id: string; items: MlQualityReport[] }> {
+  return apiFetch(`/ml/data-quality/${encodeURIComponent(machineId)}`, {
+    headers: getAuthHeaders(),
+  });
+}
+
+export async function runMlAnomaly(input: {
+  machine_id?: string;
+  tag_id?: string;
+  method?: string;
+  model_name?: string;
+  start?: string;
+  end?: string;
+}): Promise<Record<string, unknown>> {
+  return apiFetch("/ml/inference/anomaly", {
+    method: "POST",
+    headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function runMlForecast(input: {
+  machine_id?: string;
+  tag_id?: string;
+  model_name?: string;
+  horizon?: number;
+}): Promise<MlForecastResult> {
+  return apiFetch("/ml/inference/forecast", {
+    method: "POST",
+    headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function runMlProduction(input: {
+  machine_id?: string;
+}): Promise<Record<string, unknown>> {
+  return apiFetch("/ml/inference/production", {
+    method: "POST",
+    headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function runMlClassification(input: {
+  machine_id?: string;
+  tag_id?: string;
+  model_name?: string;
+}): Promise<Record<string, unknown>> {
+  return apiFetch("/ml/inference/classify", {
+    method: "POST",
+    headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function submitMlFeedback(
+  findingId: string,
+  feedback: "useful" | "false_alarm" | "already_known" | "requires_investigation" | "resolved",
+  comment?: string,
+): Promise<Record<string, unknown>> {
+  return apiFetch(`/ml/findings/${findingId}/feedback`, {
+    method: "POST",
+    headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify({ feedback, comment }),
+  });
+}
+
+export async function acknowledgeMlFinding(findingId: string): Promise<MlFinding> {
+  return apiFetch<MlFinding>(`/ml/findings/${findingId}/acknowledge`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+  });
+}
+
+export async function resolveMlFinding(findingId: string): Promise<MlFinding> {
+  return apiFetch<MlFinding>(`/ml/findings/${findingId}/resolve`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+  });
+}
+
+export async function fetchMlVersions(modelName: string): Promise<MlModel[]> {
+  return apiFetch<MlModel[]>(`/ml/models/${encodeURIComponent(modelName)}/versions`, {
+    headers: getAuthHeaders(),
+  });
+}
+
+export async function trainMlVersion(
+  modelName: string,
+  input: {
+    model_type: string;
+    machine_id?: string;
+    tag_id?: string;
+    window_days?: number;
+    labelled_rows?: number;
+    positive_labels?: number;
+    negative_labels?: number;
+  },
+): Promise<MlTrainingJob> {
+  return apiFetch<MlTrainingJob>(`/ml/models/${encodeURIComponent(modelName)}/train`, {
+    method: "POST",
+    headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchMlTrainingJob(jobId: string): Promise<MlTrainingJob> {
+  return apiFetch<MlTrainingJob>(`/ml/training-jobs/${jobId}`, { headers: getAuthHeaders() });
+}
+
+export async function promoteMlVersion(
+  modelName: string,
+  version: string,
+  target: "shadow" | "active",
+): Promise<MlModel> {
+  return apiFetch<MlModel>(
+    `/ml/models/${encodeURIComponent(modelName)}/versions/${encodeURIComponent(version)}/promote`,
+    {
+      method: "POST",
+      headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ target_status: target }),
+    },
+  );
+}
+
+export async function rollbackMlVersion(modelName: string, version: string): Promise<MlModel> {
+  return apiFetch<MlModel>(
+    `/ml/models/${encodeURIComponent(modelName)}/versions/${encodeURIComponent(version)}/rollback`,
+    { method: "POST", headers: getAuthHeaders() },
+  );
+}
+
+export async function fetchMlDrift(
+  machineId: string,
+  tagId?: string,
+  referenceDays = 7,
+): Promise<MlDriftResult> {
+  const query = new URLSearchParams({ reference_days: String(referenceDays) });
+  if (tagId) query.set("tag_id", tagId);
+  return apiFetch<MlDriftResult>(`/ml/drift/${encodeURIComponent(machineId)}?${query.toString()}`, {
+    headers: getAuthHeaders(),
+  });
+}
+
+export async function fetchMlFeedbackSummary(): Promise<{
+  items: Array<{ feedback: string; count: number }>;
+  total: number;
+}> {
+  return apiFetch("/ml/feedback/summary", { headers: getAuthHeaders() });
 }
 
 export async function predictMl(

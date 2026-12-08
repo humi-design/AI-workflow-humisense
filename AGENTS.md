@@ -16,11 +16,11 @@ Humisense Brain — industrial AI operating system. Modular monolith.
 
 ```bash
 docker compose up -d mysql
-cd backend && .venv/bin/python -m pytest          # 146 tests, real MySQL
+cd backend && .venv/bin/python -m pytest          # 160 tests, real MySQL
 cd backend && .venv/bin/ruff check .
 cd backend && .venv/bin/alembic upgrade head
-cd frontend && npm test                           # 28 tests
-cd frontend && npx playwright test                # 2 browser E2E tests
+cd frontend && npm test                           # 31 tests
+cd frontend && npx playwright test                # 3 browser E2E tests
 cd frontend && npm run build
 ```
 
@@ -35,7 +35,7 @@ cd frontend && npm run build
   required. Async SQLAlchemy requires `sqlalchemy[asyncio]` (greenlet).
 - Tests use a real MySQL schema (`humisense_test`), run Alembic automatically,
   and delete all registered tables between tests. Override with
-  `TEST_DATABASE_URL`. The suite is 146 backend + 28 frontend + 2 Playwright
+  `TEST_DATABASE_URL`. The suite is 160 backend + 31 frontend + 3 Playwright
   tests. Playwright starts both servers and clears the local `register-ip`
   rate-limit bucket before each run.
 - MySQL cannot drop an index that backs a foreign key; the Layer 02 migration
@@ -239,3 +239,46 @@ cd frontend && npm run build
   `python -m app.tasks.cli seed-canary --scenario mixed --history-hours 6`.
 - Cron jobs: `canary-sync` every five minutes, `canary-live-poll` every minute.
 - Docs: `docs/CANARY_INTEGRATION.md`.
+
+## Layer 06 ML intelligence
+
+- `app/ml` is the real engine: organization-scoped adapter, assessment,
+  suitability gates, features, robust z-score/EWMA/Isolation Forest, seasonal
+  naive/Holt-Winters forecasting, PSI/KS drift, findings, registry, queued
+  training and checksum-verified artifacts.
+- Never accept tenant IDs from headers or query parameters. Resolve machine and
+  tag filters inside the tenant scope.
+- Findings are advisory. Preserve evidence, confidence notes, limitations and
+  synthetic labels. Feedback never silently retrains or promotes a model.
+- Classifiers are gated: return `not_trained` with no probability until the
+  labelled-data floor is met.
+- Training runs in the `ml-training` cron task, not in HTTP requests. Artifacts
+  live under `ML_ARTIFACT_PATH` outside the web root and are SHA-256 verified.
+- Frontend route `/ml`; typed client in `src/lib/api/ai.ts`. Do not show
+  synthetic data without the `SYNTHETIC` label.
+
+## Layer 07 Industrial Copilot
+
+- `app/copilot` is the grounded reasoning module: `intent.py`, `evidence.py`,
+  `analysis.py`, `reasoning.py`, `contracts.py`, `conversations.py` and
+  `actions.py`. Routes live in `api/v1/endpoints/copilot.py`.
+- Every evidence query is organization-scoped from the verified session. Never
+  accept tenant IDs from headers. Cross-tenant IDs must return `404`.
+- Evidence records carry `evidence_id`, provenance, quality, synthetic flag and
+  limitations. Missing sources return `no_data`/`unavailable`, never invented
+  readings.
+- Python computes facts and calculations before the LLM runs. The LLM may only
+  synthesize narrative, hypotheses and checks; output evidence IDs are filtered
+  against the retrieved set. The deterministic fallback must work without an LLM.
+- Document text is untrusted evidence. Prompt injection inside a document must
+  never be followed.
+- Copilot actions are drafts. Submission creates a task and an existing approval.
+  Self-approval is refused; editing a submitted action cancels the old approval.
+  External email/Teams delivery is intentionally unsupported until a connector
+  is configured.
+- Gemini is supported via `GEMINI_API_KEY`/`GEMINI_MODEL`. Send the key in the
+  `x-goog-api-key` header, never in a URL query string.
+- Frontend: `pages/copilot.tsx`, `components/copilot/*`, `lib/api/copilot.ts`.
+  Use typed clients and empty/error states; do not add demo fallbacks.
+- Migration `f3c4d5e6a7b8`; focused tests in `tests/test_copilot.py`; docs in
+  `docs/LAYER_07_INDUSTRIAL_COPILOT.md`.

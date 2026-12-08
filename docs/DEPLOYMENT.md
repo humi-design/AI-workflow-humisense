@@ -187,6 +187,7 @@ backend so `.env` and imports resolve:
 */15 * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run alert-evaluate >> /home/USER/logs/humisense-tasks.log 2>&1
 0 * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run provider-health >> /home/USER/logs/humisense-tasks.log 2>&1
 */30 * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run ml-anomaly-scan >> /home/USER/logs/humisense-tasks.log 2>&1
+* * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run ml-training >> /home/USER/logs/humisense-tasks.log 2>&1
 15 * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run approval-expiry >> /home/USER/logs/humisense-tasks.log 2>&1
 30 2 * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run retention-run >> /home/USER/logs/humisense-tasks.log 2>&1
 ```
@@ -351,6 +352,10 @@ headers.
 - Keep `LOG_FORMAT=json` so hosting log collectors can parse records.
 - Files: `644` for files, `755` for directories, `600` for `.env`.
 - Never place `.env`, `.git`, `node_modules` or `.venv` inside `public_html`.
+- Keep `ML_ARTIFACT_PATH` outside `public_html`, permission-restricted and in the
+  backup set with MySQL. A missing or checksum-mismatched artifact fails closed.
+- Schedule `ml-training` in cron. Do not run training inside a Passenger
+  request; Passenger request timeouts and worker blocking apply.
 - Disable `ENABLE_DOCS` in production unless the API is private.
 
 ## Troubleshooting

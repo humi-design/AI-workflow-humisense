@@ -282,3 +282,16 @@ async def poll_canary_live_data(context: TaskContext) -> None:
         "task_completed",
         extra={"event": "task_completed", "task": "canary-live-poll", "polled": polled},
     )
+
+
+@register_task("ml-training", "Execute queued Layer 06 training jobs in bounded batches.")
+async def run_ml_training(context: TaskContext) -> None:
+    from app.ml.training import TrainingService
+
+    async with context.database.session_factory()() as session:
+        completed = await TrainingService(session, context.settings).run_queued(limit=20)
+        await session.commit()
+    context.logger.info(
+        "task_completed",
+        extra={"event": "task_completed", "task": "ml-training", "completed": completed},
+    )

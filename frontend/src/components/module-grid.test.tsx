@@ -10,7 +10,7 @@ describe("ModuleGrid", () => {
     expect(screen.getByText("API")).toBeInTheDocument();
     expect(screen.getByText("LLM")).toBeInTheDocument();
     expect(
-      screen.getByText("Provider-independent OpenAI, Claude and Groq gateway."),
+      screen.getByText("Provider-independent OpenAI, Claude, Groq and Gemini gateway."),
     ).toBeInTheDocument();
     expect(screen.getAllByText("Scaffolded")).toHaveLength(2);
   });

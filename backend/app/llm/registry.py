@@ -5,12 +5,13 @@ from __future__ import annotations
 from app.core.config import LLMProviderName, Settings
 from app.core.errors import ConfigurationError
 from app.llm.base import LLMProvider
-from app.llm.providers import AnthropicProvider, GroqProvider, OpenAIProvider
+from app.llm.providers import AnthropicProvider, GeminiProvider, GroqProvider, OpenAIProvider
 
 _PROVIDER_CLASSES: dict[LLMProviderName, type[LLMProvider]] = {
     "openai": OpenAIProvider,
     "anthropic": AnthropicProvider,
     "groq": GroqProvider,
+    "gemini": GeminiProvider,
 }
 
 
@@ -23,6 +24,8 @@ def build_provider(settings: Settings, name: LLMProviderName | None = None) -> L
         return OpenAIProvider(model=settings.openai_model, api_key=settings.openai_api_key)
     if provider_name == "anthropic":
         return AnthropicProvider(model=settings.anthropic_model, api_key=settings.anthropic_api_key)
+    if provider_name == "gemini":
+        return GeminiProvider(model=settings.gemini_model, api_key=settings.gemini_api_key)
     return GroqProvider(model=settings.groq_model, api_key=settings.groq_api_key)
 
 
@@ -34,4 +37,5 @@ def provider_status(settings: Settings) -> dict[str, bool]:
             settings.anthropic_api_key and settings.anthropic_api_key.get_secret_value()
         ),
         "groq": bool(settings.groq_api_key and settings.groq_api_key.get_secret_value()),
+        "gemini": bool(settings.gemini_api_key and settings.gemini_api_key.get_secret_value()),
     }

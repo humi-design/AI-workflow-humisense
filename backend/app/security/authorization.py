@@ -16,8 +16,14 @@ from app.services.permissions import (
     CONNECTOR_CREDENTIALS,
     CONNECTOR_MANAGE,
     CONNECTOR_READ,
+    COPILOT_KNOWLEDGE_MANAGE,
+    COPILOT_READ,
+    COPILOT_USE,
     INDUSTRIAL_READ,
     INDUSTRIAL_WRITE,
+    ML_MANAGE,
+    ML_OPERATE,
+    ML_READ,
     ORGANIZATION_READ,
     ROLE_MANAGE,
     USER_MANAGE,
@@ -49,6 +55,26 @@ def required_permission(path: str, method: str) -> str | None:
         if "/decision" in path or path.endswith("/result"):
             return APPROVAL_DECIDE
         return WORK_READ if method == "GET" else WORK_WRITE
+    if path.startswith("/api/v1/copilot"):
+        if method == "GET":
+            return COPILOT_READ
+        if path.endswith("/approve") or path.endswith("/reject"):
+            return APPROVAL_DECIDE
+        if path.startswith("/api/v1/copilot/knowledge"):
+            return COPILOT_KNOWLEDGE_MANAGE
+        if path.endswith("/execute") or path.startswith("/api/v1/copilot/actions"):
+            return COPILOT_USE
+        return COPILOT_USE
+    if path.startswith("/api/v1/ml"):
+        if path.endswith(("/assessment", "/method-recommendations")):
+            return ML_READ
+        if method == "GET":
+            return ML_READ
+        if path.endswith(("/feedback", "/acknowledge", "/resolve")):
+            return ML_OPERATE
+        if path.endswith(("/train", "/promote", "/rollback", "/retire")):
+            return ML_MANAGE
+        return ML_OPERATE
     if path.startswith("/api/v1/canary"):
         if method == "GET" or path.endswith(("/preview", "/latest")):
             return CONNECTOR_READ

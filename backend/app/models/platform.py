@@ -91,6 +91,8 @@ class MLModel(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         ),
         Index("ix_ml_models_org_type", "organization_id", "model_type"),
         Index("ix_ml_models_org_status", "organization_id", "status"),
+        Index("ix_ml_models_org_scope", "organization_id", "name", "scope_type"),
+        Index("ix_ml_models_org_machine", "organization_id", "machine_id"),
     )
 
     organization_id: Mapped[str] = mapped_column(
@@ -112,6 +114,36 @@ class MLModel(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+
+    # Layer 06 registry metadata
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    scope_type: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="tag", server_default="tag"
+    )
+    machine_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("machines.id", ondelete="SET NULL"), nullable=True
+    )
+    tag_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("industrial_tags.id", ondelete="SET NULL"), nullable=True
+    )
+    production_line_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("production_lines.id", ondelete="SET NULL"), nullable=True
+    )
+    input_schema_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    output_schema_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    artifact_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    artifact_checksum_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    data_is_synthetic: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("0")
+    )
+    trained_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    training_job_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    reference_distribution_json: Mapped[dict[str, Any]] = mapped_column(
+        JSON, nullable=False, default=dict
+    )
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class MLPrediction(Base, UUIDPrimaryKeyMixin, TimestampMixin):

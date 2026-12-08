@@ -67,7 +67,7 @@ without rewriting callers.
 | `app/connectors` | Integration | Connector contracts, registry, adapters, config models |
 | `app/intelligence` | Domain | Insight generation |
 | `app/llm` | AI | Provider-neutral gateway |
-| `app/ml` | Data science | Models and feature pipelines |
+| `app/ml` | Data science | Assessment, features, anomaly, forecasting, drift, findings, registry, training and inference |
 | `app/agents` | AI | Agent specification and runtime |
 | `app/workflows` | Orchestration | Durable multi-step execution |
 | `app/memory` | Knowledge | Namespaced organizational memory |
@@ -261,6 +261,29 @@ names and keys live in settings, so switching providers is configuration only.
 The `ml` module follows the same pattern: `Predictor` and `ModelMetadata`
 contracts; pandas/NumPy/scikit-learn are imported inside implementations so the
 API process starts on hosts without the scientific stack.
+
+### Layer 06 ML intelligence
+
+The ML engine is a separate module with an organization-scoped data adapter.
+It never trusts a tenant identifier from a request. Data flows:
+
+```text
+sensor_readings
+  -> IndustrialDataAdapter (tenant scope, bounded window, numeric rows)
+  -> profile + suitability gate
+  -> anomaly | forecast | production trend | classifier gate
+  -> finding (evidence, confidence, limitations, synthetic flag)
+  -> audit + inference log + optional suppression counter
+```
+
+Training is queued in `ml_training_jobs` and executed by the `ml-training` cron
+task. Registry versions are `trained -> shadow -> active -> retired`, with one
+active version per organization/name/scope. Isolation Forest artifacts are
+joblib files under `ML_ARTIFACT_PATH`, stored as relative paths plus SHA-256
+checksums; loading verifies the checksum. Statistical baselines store parameters
+and metrics without an artifact. Supervised classifiers return `not_trained`
+until the labelled-data gate passes. The frontend route `/ml` consumes the
+typed client and labels synthetic data explicitly.
 
 ## Background work
 

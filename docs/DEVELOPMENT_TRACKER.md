@@ -272,3 +272,31 @@ implemented in Layer 05A.
 - [ ] Product UI covers the core workflows: inbox, tasks, approvals, connectors, production and knowledge.
 
 Layer 02 has a strong schema and partial backend implementation, but it is not product-complete.
+
+
+## Layer 06 ML intelligence update (2026-12-07)
+
+- Implemented the ML engine: data-quality assessment, method eligibility,
+  anomaly detection, chronological forecasting, production trend, drift,
+  findings, feedback, model registry, artifact checksums and queued training.
+- Added migration `e2b3c4d5e6f7`, API routes, permissions, cron task, synthetic
+  seed CLI, `/ml` frontend route and typed client.
+- Verified 159 backend tests, 31 frontend tests, frontend lint/typecheck/build,
+  Ruff, Alembic head, health/readiness and an unauthenticated 401 on ML routes.
+- Remaining: labelled anomaly validation, supervised classifier pipeline,
+  approval-gated drift retraining and large-fleet training infrastructure.
+
+## Layer 07 Industrial Copilot update (2026-12-07)
+
+- Added `app/copilot` for deterministic intent, evidence retrieval, calculations,
+  grounded reasoning, conversations and approval-gated actions.
+- Added Copilot tables and migration `f3c4d5e6a7b8`; all records are
+  organization-scoped and cross-tenant IDs return `404`.
+- Added `copilot.*` permissions, approver visibility of pending actions and the
+  `sync-permissions` CLI for existing organizations.
+- Added PDF/DOCX text extraction to the document pipeline and Copilot knowledge
+  upload/delete endpoints.
+- Added Google Gemini as a provider; API keys are sent in `x-goog-api-key`.
+- Added `/copilot` frontend workspace, typed API client and tests.
+- Verified: 171 backend tests, ruff clean, Alembic drift clean, frontend lint,
+  38 Vitest tests and production build.

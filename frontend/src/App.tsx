@@ -41,6 +41,9 @@ const InboxPage = lazy(() =>
 const LoginPage = lazy(() =>
   import("@/pages/login").then((module) => ({ default: module.LoginPage })),
 );
+const MlIntelligencePage = lazy(() =>
+  import("@/pages/ml-intelligence").then((module) => ({ default: module.MlIntelligencePage })),
+);
 const ModulesPage = lazy(() =>
   import("@/pages/modules").then((module) => ({ default: module.ModulesPage })),
 );
@@ -96,6 +99,7 @@ export default function App() {
                 <Route path="inbox" element={<InboxPage />} />
                 <Route path="production" element={<ProductionPage />} />
                 <Route path="copilot" element={<CopilotPage />} />
+                <Route path="ml" element={<MlIntelligencePage />} />
                 <Route path="workforce" element={<WorkforcePage />} />
                 <Route path="companion" element={<CompanionPage />} />
                 <Route path="canary" element={<CanaryPage />} />
