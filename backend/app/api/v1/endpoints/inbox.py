@@ -21,6 +21,7 @@ from app.schemas.inbox import (
     InboxResolve,
     InboxSort,
     InboxSortDirection,
+    InboxSourceGroup,
     InboxStatusUpdate,
     InboxWorkItemCreate,
 )
@@ -36,6 +37,7 @@ async def list_inbox_items(
     category: InboxCategory = Query(default=InboxCategory.ALL),
     q: str | None = Query(default=None, max_length=200),
     source: str | None = Query(default=None, max_length=80),
+    source_group: InboxSourceGroup = Query(default=InboxSourceGroup.ALL),
     priority: WorkItemPriority | None = Query(default=None),
     status_filter: str | None = Query(default=None, alias="status", max_length=40),
     assigned_employee_id: str | None = Query(default=None, max_length=36),
@@ -51,6 +53,7 @@ async def list_inbox_items(
         category=category,
         query=q,
         source=source,
+        source_group=source_group,
         priority=priority,
         status=status_filter,
         assigned_employee_id=assigned_employee_id,

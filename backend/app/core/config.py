@@ -86,6 +86,7 @@ class Settings(BaseSettings):
     connector_encryption_key: SecretStr | None = None
     connector_allow_private_networks: bool = False
     connector_allow_insecure_http: bool = False
+    max_request_bytes: int = Field(default=32_000_000, ge=1024, le=200_000_000)
     trust_forwarded_headers: bool = False
     trusted_proxy_ips: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
@@ -203,8 +204,47 @@ class Settings(BaseSettings):
     copilot_llm_max_tokens: int = Field(default=1200, ge=200, le=8192)
     copilot_llm_temperature: float = Field(default=0.1, ge=0.0, le=1.0)
 
+    # --- AI Companion -------------------------------------------------------
+    companion_enabled: bool = True
+    companion_retention_days: int = Field(default=90, ge=1, le=3650)
+    companion_max_context_items: int = Field(default=24, ge=3, le=100)
+    companion_max_context_chars: int = Field(default=16000, ge=2000, le=100000)
+    companion_max_item_chars: int = Field(default=1200, ge=200, le=10000)
+    companion_max_history_messages: int = Field(default=16, ge=2, le=100)
+    companion_max_conversations: int = Field(default=5, ge=1, le=20)
+    companion_max_work_items: int = Field(default=8, ge=1, le=50)
+    companion_max_tasks: int = Field(default=8, ge=1, le=50)
+    companion_max_documents: int = Field(default=4, ge=1, le=20)
+    companion_max_knowledge: int = Field(default=6, ge=1, le=30)
+    companion_max_decisions: int = Field(default=6, ge=1, le=30)
+    companion_industrial_window_hours: int = Field(default=24, ge=1, le=720)
+    companion_llm_max_tokens: int = Field(default=1000, ge=200, le=8192)
+    companion_llm_temperature: float = Field(default=0.2, ge=0.0, le=1.0)
+    companion_action_expiry_hours: int = Field(default=168, ge=1, le=2160)
+
+    # --- Organizational memory ---------------------------------------------
+    memory_embedding_provider: Literal["openai", "gemini"] | None = None
+    memory_embedding_model: str | None = None
+    memory_embedding_dimensions: int = Field(default=384, ge=64, le=4096)
+    memory_chunk_chars: int = Field(default=1600, ge=200, le=20000)
+    memory_chunk_overlap_chars: int = Field(default=200, ge=0, le=2000)
+    memory_max_chunks_per_record: int = Field(default=100, ge=1, le=1000)
+    memory_max_content_chars: int = Field(default=200_000, ge=1000, le=2_000_000)
+    memory_search_limit: int = Field(default=20, ge=1, le=100)
+    memory_context_limit: int = Field(default=8, ge=1, le=50)
+    memory_context_chars: int = Field(default=4000, ge=500, le=20000)
+
+    production_enabled: bool = True
+    production_stale_after_seconds: int = Field(default=900, ge=30, le=86400)
+    production_quality_alert_enabled: bool = True
+    production_ml_alert_lookback_hours: int = Field(default=24, ge=1, le=720)
+    production_shift_hours: int = Field(default=8, ge=1, le=24)
+    production_max_trend_points: int = Field(default=20000, ge=100, le=200000)
+
     # --- LLM providers (keys only; no provider is called during boot) ------
     default_llm_provider: LLMProviderName = "openai"
+    llm_allow_private_networks: bool = False
+    llm_allow_insecure_http: bool = False
     openai_api_key: SecretStr | None = None
     openai_model: str = "gpt-4o-mini"
     anthropic_api_key: SecretStr | None = None
@@ -214,6 +254,13 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-2.0-flash"
     llm_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
+    llm_max_output_tokens: int = Field(default=1024, ge=1, le=32768)
+    llm_temperature: float = Field(default=0.2, ge=0.0, le=2.0)
+    llm_max_retries: int = Field(default=2, ge=0, le=5)
+    llm_retry_base_delay_seconds: float = Field(default=0.5, ge=0.0, le=30.0)
+    llm_retry_max_delay_seconds: float = Field(default=5.0, ge=0.0, le=60.0)
+    llm_circuit_failure_threshold: int = Field(default=3, ge=1, le=20)
+    llm_circuit_cooldown_seconds: int = Field(default=60, ge=1, le=3600)
 
     @field_validator(
         "cors_origins",
@@ -269,6 +316,8 @@ class Settings(BaseSettings):
 
         if self.cors_allow_credentials and "*" in self.cors_origins:
             raise ValueError("CORS wildcard origins cannot be combined with credentials")
+        if self.max_request_bytes < self.document_max_bytes:
+            raise ValueError("MAX_REQUEST_BYTES must be at least DOCUMENT_MAX_BYTES")
         if self.environment == "production":
             if self.debug:
                 raise ValueError("DEBUG must be disabled in production")
@@ -285,8 +334,12 @@ class Settings(BaseSettings):
                 raise ValueError("SameSite=None cookies require COOKIE_SECURE")
             if self.email_transport == "smtp" and not self.smtp_host:
                 raise ValueError("SMTP_HOST is required when EMAIL_TRANSPORT=smtp")
+            if self.email_transport == "smtp" and not (self.smtp_use_tls or self.smtp_use_ssl):
+                raise ValueError("SMTP must use TLS or SSL in production")
             if self.trust_forwarded_headers and not self.trusted_proxy_ips:
                 raise ValueError("TRUSTED_PROXY_IPS is required when TRUST_FORWARDED_HEADERS=true")
+            if self.llm_allow_insecure_http:
+                raise ValueError("LLM_ALLOW_INSECURE_HTTP must be disabled in production")
         return self
 
     @property

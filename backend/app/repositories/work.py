@@ -169,6 +169,7 @@ class ApprovalRepository(BaseRepository[Approval]):
         organization_id: str,
         status: ApprovalStatus | None = None,
         task_id: str | None = None,
+        target_type: str | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> list[Approval]:
@@ -177,6 +178,8 @@ class ApprovalRepository(BaseRepository[Approval]):
             conditions.append(Approval.status == status)
         if task_id is not None:
             conditions.append(Approval.task_id == task_id)
+        if target_type is not None:
+            conditions.append(Approval.target_type == target_type)
         stmt = (
             select(Approval)
             .where(*conditions)

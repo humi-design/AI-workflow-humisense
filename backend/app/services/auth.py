@@ -171,6 +171,11 @@ class AuthService:
             user_id=user.id,
             role_id=roles["owner"].id,
         )
+        from app.services.workforce import WorkforceService
+
+        await WorkforceService(self.session, settings=self.settings).ensure_default_agents(
+            organization_id=organization.id, actor_user_id=user.id
+        )
         verification_token = await self._create_email_verification(user)
         outbox = await self.email.queue_email_verification(
             user=user,

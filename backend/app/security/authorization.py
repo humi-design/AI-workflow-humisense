@@ -11,6 +11,8 @@ from app.api.deps import DbSessionDep, SettingsDep, get_principal
 from app.core.errors import ForbiddenError, UnauthorizedError
 from app.services.permissions import (
     ADMIN_ACCESS,
+    AI_MANAGE,
+    AI_READ,
     APPROVAL_DECIDE,
     AUDIT_READ,
     CONNECTOR_CREDENTIALS,
@@ -21,10 +23,16 @@ from app.services.permissions import (
     COPILOT_USE,
     INDUSTRIAL_READ,
     INDUSTRIAL_WRITE,
+    MEMORY_FEEDBACK,
+    MEMORY_MANAGE,
+    MEMORY_READ,
+    MEMORY_WRITE,
     ML_MANAGE,
     ML_OPERATE,
     ML_READ,
     ORGANIZATION_READ,
+    PRODUCTION_MANAGE,
+    PRODUCTION_READ,
     ROLE_MANAGE,
     USER_MANAGE,
     WORK_READ,
@@ -57,6 +65,22 @@ def required_permission(path: str, method: str) -> str | None:
         if "/decision" in path or path.endswith("/result"):
             return APPROVAL_DECIDE
         return WORK_READ if method == "GET" else WORK_WRITE
+    if path == "/api/v1/production" or path.startswith("/api/v1/production/"):
+        if method == "GET":
+            return PRODUCTION_READ
+        return PRODUCTION_MANAGE
+    if path.startswith("/api/v1/mini"):
+        return WORK_READ
+    if path.startswith("/api/v1/memory"):
+        if path.endswith("/feedback"):
+            return MEMORY_FEEDBACK
+        if method == "DELETE":
+            return MEMORY_MANAGE
+        if method == "GET":
+            return MEMORY_READ
+        return MEMORY_WRITE
+    if path.startswith("/api/v1/companion"):
+        return COPILOT_READ if method == "GET" else COPILOT_USE
     if path.startswith("/api/v1/copilot"):
         if method == "GET":
             return COPILOT_READ
@@ -101,6 +125,12 @@ def required_permission(path: str, method: str) -> str | None:
         return CONNECTOR_READ if method == "GET" else CONNECTOR_MANAGE
     if path.startswith("/api/v1/source-events"):
         return WORK_READ if method == "GET" else WORK_WRITE
+    if path.startswith("/api/v1/workforce"):
+        if "/approvals" in path:
+            return AI_READ if method == "GET" else APPROVAL_DECIDE
+        if path.startswith("/api/v1/workforce/agents") and method != "GET":
+            return AI_MANAGE
+        return AI_READ
     industrial_prefixes = (
         "/api/v1/production-lines",
         "/api/v1/machines",

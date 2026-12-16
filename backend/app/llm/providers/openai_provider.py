@@ -9,14 +9,17 @@ from typing import Any
 import httpx
 from pydantic import SecretStr
 
-from app.llm.base import LLMProviderError, LLMRequest, LLMResponse, TokenUsage
-from app.llm.providers.base import HTTPProvider, openai_messages
+from app.llm.base import LLMErrorCategory, LLMProviderError, LLMRequest, LLMResponse, TokenUsage
+from app.llm.providers.base import HTTPProvider, _join_url, openai_messages
 
 
 class OpenAIProvider(HTTPProvider):
     name = "openai"
     provider_name = "OpenAI"
     endpoint = "https://api.openai.com/v1/chat/completions"
+    default_embedding_model = "text-embedding-3-small"
+    supports_streaming = True
+    supports_structured_output = True
 
     def __init__(
         self,
@@ -27,6 +30,12 @@ class OpenAIProvider(HTTPProvider):
         transport: httpx.AsyncBaseTransport | None = None,
         input_cost_per_million: float = 0.0,
         output_cost_per_million: float = 0.0,
+        base_url: str | None = None,
+        max_output_tokens: int | None = None,
+        temperature: float | None = None,
+        max_retries: int = 2,
+        retry_base_delay_seconds: float = 0.5,
+        retry_max_delay_seconds: float = 5.0,
     ) -> None:
         super().__init__(
             model=model,
@@ -35,14 +44,21 @@ class OpenAIProvider(HTTPProvider):
             transport=transport,
             input_cost_per_million=input_cost_per_million,
             output_cost_per_million=output_cost_per_million,
+            base_url=base_url,
+            max_output_tokens=max_output_tokens,
+            temperature=temperature,
+            max_retries=max_retries,
+            retry_base_delay_seconds=retry_base_delay_seconds,
+            retry_max_delay_seconds=retry_max_delay_seconds,
         )
+        self._endpoint = _join_url(base_url, self.endpoint, "/chat/completions")
 
     async def complete(self, request: LLMRequest) -> LLMResponse:
         body: dict[str, Any] = {
             "model": request.model or self.default_model,
             "messages": openai_messages(request),
             "temperature": request.temperature,
-            "max_tokens": request.max_tokens,
+            "max_tokens": self._max_tokens(request),
         }
         if request.json_schema:
             body["response_format"] = {
@@ -57,18 +73,22 @@ class OpenAIProvider(HTTPProvider):
             body["response_format"] = {"type": "json_object"}
         data = await self._request(
             "POST",
-            self.endpoint,
+            self._endpoint,
             headers={
                 "Authorization": f"Bearer {self._key()}",
                 "Content-Type": "application/json",
             },
             json_body=body,
+            timeout_seconds=self._timeout_for(request),
         )
         try:
             choice = data["choices"][0]
             content = choice["message"]["content"] or ""
         except (KeyError, IndexError, TypeError) as exc:
-            raise LLMProviderError("OpenAI returned an unexpected response shape.") from exc
+            raise LLMProviderError(
+                "OpenAI returned an unexpected response shape.",
+                category=LLMErrorCategory.INVALID_RESPONSE.value,
+            ) from exc
         self._validate_structured(request, content)
         usage_data = data.get("usage") or {}
         usage = TokenUsage(
@@ -86,13 +106,34 @@ class OpenAIProvider(HTTPProvider):
             finish_reason=choice.get("finish_reason"),
         )
 
+    async def embed(self, texts: list[str], *, model: str | None = None) -> list[list[float]]:
+        if not texts:
+            return []
+        data = await self._request(
+            "POST",
+            _join_url(self._base_url, "https://api.openai.com/v1/embeddings", "/embeddings"),
+            headers={
+                "Authorization": f"Bearer {self._key()}",
+                "Content-Type": "application/json",
+            },
+            json_body={"model": model or self.default_embedding_model, "input": texts},
+        )
+        try:
+            rows = sorted(data["data"], key=lambda item: int(item.get("index", 0)))
+            return [[float(value) for value in row["embedding"]] for row in rows]
+        except (KeyError, TypeError, ValueError) as exc:
+            raise LLMProviderError(
+                "OpenAI returned an unexpected embedding response.",
+                category=LLMErrorCategory.INVALID_RESPONSE.value,
+            ) from exc
+
     async def health(self) -> bool:
         if not self.configured:
             return False
         try:
             await self._request(
                 "GET",
-                "https://api.openai.com/v1/models",
+                _join_url(self._base_url, "https://api.openai.com/v1/models", "/models"),
                 headers={"Authorization": f"Bearer {self._key()}"},
                 retries=0,
             )
@@ -105,20 +146,29 @@ class OpenAIProvider(HTTPProvider):
             "model": request.model or self.default_model,
             "messages": openai_messages(request),
             "temperature": request.temperature,
-            "max_tokens": request.max_tokens,
+            "max_tokens": self._max_tokens(request),
             "stream": True,
         }
-        if request.response_format == "json":
+        if request.json_schema:
+            body["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": request.schema_name,
+                    "schema": request.json_schema,
+                    "strict": True,
+                },
+            }
+        elif request.response_format == "json":
             body["response_format"] = {"type": "json_object"}
         async with httpx.AsyncClient(
-            timeout=self._timeout,
+            timeout=self._timeout_for(request),
             transport=self._transport,
             follow_redirects=False,
             trust_env=False,
         ) as client:
             async with client.stream(
                 "POST",
-                self.endpoint,
+                self._endpoint,
                 headers={
                     "Authorization": f"Bearer {self._key()}",
                     "Content-Type": "application/json",
@@ -126,9 +176,7 @@ class OpenAIProvider(HTTPProvider):
                 json=body,
             ) as response:
                 if response.status_code >= 400:
-                    raise LLMProviderError(
-                        f"OpenAI streaming failed (HTTP {response.status_code})."
-                    )
+                    raise self._status_error(response, self.provider_name)
                 async for line in response.aiter_lines():
                     if not line.startswith("data: "):
                         continue

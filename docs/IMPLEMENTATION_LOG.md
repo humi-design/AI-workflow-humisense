@@ -492,3 +492,225 @@ Frontend lint/typecheck/build: passed
 Ruff check/format: passed
 Alembic head: a8b9c0d1e2f3; downgrade/upgrade round trip passed
 ```
+
+
+## Layer 10 — Humisense AI Companion (2026-12-16)
+
+Implemented a private per-user companion over the existing collaboration,
+work, industrial, Copilot, workforce, approval and LLM interfaces.
+
+- Added `app/companion/{contracts,context,service}.py` with a bounded,
+  permission-aware context assembler and a conversation service.
+- Added `app/schemas/companion.py` and `/api/v1/companion` routes for create,
+  list/search, detail, rename, delete, send and handoff.
+- Added `copilot.read`/`copilot.use` route authorization. Explicit sources
+  additionally enforce `work.read`, `industrial.read`, `copilot.read` or
+  `copilot.manage`; foreign and cross-tenant records return `404`.
+- Added deterministic fallback answers, citation filtering, source section
+  statuses and prompt-injection-resistant document handling.
+- Added task, report, workforce, investigation and approval handoffs. Approval
+  handoffs preserve separation of duties and never execute automatically.
+- Added `companion_conversations` retention handling and `COMPANION_*`
+  configuration.
+- Reworked `/companion` into a searchable conversation workspace and wired the
+  shared thread into the global slide-over, Production, Inbox, Copilot and
+  Workforce pages.
+- Added `tests/test_companion.py` and updated the companion component test.
+
+Verification:
+
+```text
+Backend: 189 passed
+Frontend: 42 passed in 12 files
+Playwright: 5 passed
+Frontend lint/typecheck/build: passed
+Ruff check/format: passed
+Alembic head: b9c0d1e2f3a4 (no new migration); alembic check clean
+Anomaly model index aligned with the Layer 08 migration
+```
+
+
+## Layer 11 — Multi-provider LLM gateway (2026-12-16)
+
+Implemented one tenant-scoped gateway for Copilot, AI Workforce and AI
+Companion.
+
+- Extended `app/llm/base.py` with operation types, error categories, model
+  information, response timing/fallback metadata, cancellation and a streaming
+  contract.
+- Reworked the HTTP provider base for bounded retries, `Retry-After`, timeout
+  normalization, status-to-category mapping and structured-output validation.
+- Added streaming and base-URL support to OpenAI, Anthropic and Groq; kept
+  Gemini as a supported adapter without streaming.
+- Added provider allow-lists, output/temperature/timeout defaults, retry
+  policy, key-rotation metadata and circuit-breaker state to
+  `llm_provider_configs`.
+- Added `llm_routing_policies` and expanded `llm_usage_events` with user,
+  request type, duration, attempt, error category and fallback attribution.
+- Rewrote `LLMGateway` for policy routing, opt-in fallback, sensitive-operation
+  protection, circuit breaking, monthly token quotas, cancellation, streaming,
+  usage summaries/events and central Prometheus metrics.
+- Added `/ai/models`, `/ai/providers/{id}/rotate-key`, routing-policy CRUD and
+  `/ai/usage/events`; extended provider create/update.
+- Passed the authenticated user and operation through Copilot, agents and
+  Companion so usage attribution is complete.
+- Extended the Settings AI panel with provider create/edit/delete, capability
+  defaults, retry policy, monthly limits, cost rates, routing policies, usage
+  and recent gateway events.
+- Added migration `c1d2e3f4a5b6` and `tests/test_llm_gateway.py`.
+- Made the global permission catalogue insert idempotent so concurrent first
+  registrations cannot fail on a duplicate permission code.
+
+Verification:
+
+```text
+Backend: 197 passed
+Frontend: 42 passed in 12 files
+Playwright: 5 passed
+Frontend build/typecheck: passed
+Ruff check/format: passed
+Alembic head: c1d2e3f4a5b6; alembic check clean
+```
+
+## Layer 12 — Organizational memory engine (2026-12-16)
+
+Implemented a tenant-scoped organizational memory store that records what the
+organization knows, how it was verified and how it changed over time.
+
+- Added `memory_records`, `memory_chunks`, `memory_versions`, `memory_feedback`
+  and `memory_learning_events` with migration `25498d2347d0`.
+- Added controlled memory types, access scopes, verification statuses, feedback
+  types, learning event types and search modes.
+- Added deterministic local embeddings with chunking, SHA-256 content hashing,
+  source idempotency and duplicate linking.
+- Added keyword, semantic and hybrid search with citations, verification and
+  recency ranking.
+- Added append-only feedback and immutable version snapshots. Corrections create
+  a new version and verify the record; outdated/incorrect feedback changes the
+  verification status.
+- Added ingestion from documents, tasks, Copilot investigations, workflow runs,
+  knowledge records and connected records, plus authenticated file upload.
+- Integrated memory into Copilot evidence, Companion context and the AI
+  Workforce `search_memory` tool. Retention now covers `memory_records`.
+- Added the `/memory` workspace page for search, add, document ingest, detail,
+  versions, feedback and deletion.
+- Added `tests/test_memory.py` and `frontend/src/pages/memory.test.tsx`.
+
+Verification:
+
+```text
+Backend: 202 passed
+Frontend: 44 passed in 13 files
+Playwright: 5 passed
+Frontend lint/typecheck/build: passed
+Ruff check/format: passed
+Alembic head: 25498d2347d0; downgrade/upgrade round trip passed
+```
+
+## Layer 13 — Production intelligence (2026-12-16)
+
+Implemented tenant-scoped production analytics, monitoring, alerts and reports
+over existing industrial telemetry and ML findings.
+
+- Added `production_targets`, `downtime_events`, `industrial_alerts`,
+  `industrial_alert_rules` and `production_reports` with migration
+  `305df85840d1`.
+- Added `ProductionIntelligenceService` for dashboard KPIs, line and machine
+  monitoring, trends, data health, target-vs-actual, downtime, alert evaluation,
+  alert lifecycle, maintenance tasks, Copilot links and reports.
+- Output is computed from mapped production-count tags with an explicit
+  baseline; missing, stale and bad-quality readings are reported as such.
+  Utilization is `unavailable` without reliable downtime events. OEE is not
+  fabricated.
+- Added threshold/range/change/data-quality rules, ML-finding alerts, stale-tag
+  alerts and operational rules with deduplication.
+- Added `production.read` and `production.manage`, route authorization, router
+  wiring and the `production-alert-evaluate` cron task.
+- Replaced the `/production` page with a live production intelligence surface:
+  KPI strip, SVG trend, line performance, machine readings, alert actions, data
+  health, reports and targets. Added the typed client
+  `frontend/src/lib/api/production.ts`.
+- Added `tests/test_production.py`, `frontend/src/lib/api/production.test.ts`,
+  `frontend/src/pages/production.test.tsx` and `e2e/production.spec.ts`.
+- Fixed the migration downgrade to drop tables directly because MySQL cannot
+  drop FK-backed indexes. Fixed alert reads after mutation by refreshing the
+  alert and made report payloads JSON-safe.
+
+Verification:
+
+```text
+Backend: 205 passed
+Frontend: 49 passed in 15 files
+Playwright: 6 passed
+Frontend lint/typecheck/build: passed
+Ruff check/format: passed
+Alembic head: 305df85840d1; Layer 13 downgrade/upgrade round trip passed
+```
+
+
+## Layer 14 — Humisense Mini (2026-12-16)
+
+Implemented a floating, compact, actionable inbox available from every
+workspace route.
+
+- Added `schemas/mini.py`, `services/mini.py` and
+  `api/v1/endpoints/mini.py` for a compact summary and actionable notification
+  feed. No migration is required.
+- Added `source_group` filtering to the unified Inbox and extended
+  `GET /inbox/poll` with source counts, status counts and the current employee.
+- Added the Mini frontend: header with open/resolved counts and last update,
+  relevant source filters, capped work list, actionable notifications, quick
+  actions, compact AI companion input and settings.
+- Quick actions use the existing audited Inbox assignment/resolve endpoints.
+  AI answers use the Companion and task creation uses Companion handoff.
+- Added per-user, per-organization preferences for default source, keyboard
+  shortcut, badge visibility and collapsed/expanded state.
+- Added `tests/test_mini.py`,
+  `frontend/src/components/mini/mini-assistant.test.tsx` and
+  `frontend/e2e/mini.spec.ts`.
+- Set the Playwright test server's `REGISTRATION_IP_LIMIT` to 50 so the
+  seven-test suite can register one tenant per test without tripping the
+  production default of five per hour.
+
+Verification:
+
+```text
+Backend: 208 passed
+Frontend: 53 passed in 16 files
+Playwright: 7 passed
+Frontend lint/typecheck/build: passed
+Ruff check/format: passed
+Alembic head: 305df85840d1; no Layer 14 migration
+```
+
+
+## Layer 15 — Security, audit and production hardening (2026-12-16)
+
+Hardened request, outbound-network, tool-execution and logging boundaries and
+closed audit gaps.
+
+- Added `RequestBodyLimitMiddleware` for declared and chunked request bodies.
+- Added `PinnedHTTPTransport` and used it for connector and LLM calls; provider
+  base URLs require HTTPS unless explicitly allowed for development.
+- Validated workforce tool arguments against their JSON schema before dispatch.
+- Scoped user validation through `UserRepository.get_for_member`.
+- Bounded companion context references and LLM JSON schemas.
+- Redacted credentials and tokens from console and JSON logs.
+- Audited AI completions, connector tests and document downloads.
+- Fixed the Layer 07 document-download route that read a non-existent
+  `Document.current_version` attribute.
+- Rejected insecure LLM HTTP and unencrypted SMTP in production.
+- Added `tests/test_layer15_hardening.py` and production config tests.
+
+Verification:
+
+```text
+Backend: 219 passed
+Frontend: 53 passed in 16 files
+Playwright: 7 passed
+Frontend lint/typecheck/build: passed
+Ruff check/format: passed
+pip-audit: no known vulnerabilities
+npm audit --omit=dev: 0 vulnerabilities
+Alembic head: 305df85840d1; no Layer 15 migration
+```

@@ -9,6 +9,7 @@ from app.api.v1.endpoints import (
     auth,
     canary,
     collaboration,
+    companion,
     connectors,
     copilot,
     health,
@@ -16,7 +17,9 @@ from app.api.v1.endpoints import (
     inbox,
     industrial,
     integrations,
+    memory,
     meta,
+    mini,
     ml,
     ml_intelligence,
     operations,
@@ -24,8 +27,10 @@ from app.api.v1.endpoints import (
     organizations,
     people,
     platform,
+    production,
     webhooks,
     work,
+    workforce,
 )
 from app.security.authorization import authorize_request
 
@@ -35,7 +40,9 @@ api_router.include_router(meta.router)
 api_router.include_router(auth.router)
 api_router.include_router(organizations.router)
 api_router.include_router(inbox.router)
+api_router.include_router(mini.router)
 api_router.include_router(work.router)
+api_router.include_router(workforce.router)
 api_router.include_router(people.router)
 api_router.include_router(identity.router)
 api_router.include_router(connectors.router)
@@ -44,6 +51,9 @@ api_router.include_router(webhooks.router)
 api_router.include_router(integrations.router)
 api_router.include_router(industrial.router)
 api_router.include_router(collaboration.router)
+api_router.include_router(companion.router)
+api_router.include_router(memory.router)
+api_router.include_router(production.router)
 api_router.include_router(copilot.router)
 api_router.include_router(operations.router)
 api_router.include_router(operations_platform.router)

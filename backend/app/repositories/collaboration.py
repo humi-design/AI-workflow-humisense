@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import func, or_, select
 
 from app.models.collaboration import Conversation, Document, KnowledgeRecord, Message
@@ -29,6 +31,58 @@ class ConversationRepository(BaseRepository[Conversation]):
             .order_by(Conversation.updated_at.desc())
             .limit(limit)
             .offset(offset)
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def list_non_companion(
+        self, *, organization_id: str, limit: int = 50, offset: int = 0
+    ) -> list[Conversation]:
+        surface = Conversation.metadata_json["surface"].as_string()
+        stmt = (
+            select(Conversation)
+            .where(
+                *self._scoped_where(organization_id),
+                or_(surface.is_(None), surface != "companion"),
+            )
+            .order_by(Conversation.updated_at.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def list_surface_for_user(
+        self,
+        *,
+        organization_id: str,
+        user_id: str,
+        surface: str,
+        query: str | None = None,
+        updated_after: datetime | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[Conversation]:
+        conditions = [
+            *self._scoped_where(organization_id),
+            Conversation.created_by_user_id == user_id,
+            Conversation.metadata_json["surface"].as_string() == surface,
+        ]
+        if updated_after is not None:
+            conditions.append(Conversation.updated_at >= updated_after)
+        if query:
+            pattern = f"%{query.strip()}%"
+            matching_ids = select(Message.conversation_id).where(
+                Message.organization_id == organization_id,
+                Message.content.like(pattern),
+            )
+            conditions.append(
+                or_(Conversation.title.like(pattern), Conversation.id.in_(matching_ids))
+            )
+        stmt = (
+            select(Conversation)
+            .where(*conditions)
+            .order_by(Conversation.updated_at.desc())
+            .limit(min(max(limit, 1), 200))
+            .offset(max(offset, 0))
         )
         return list((await self._session.execute(stmt)).scalars().all())
 

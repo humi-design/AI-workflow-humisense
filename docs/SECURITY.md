@@ -165,6 +165,27 @@ async def list_work_items(
   the process.
 - SQL is built with SQLAlchemy expressions; no string concatenation of user
   input is used.
+- `RequestBodyLimitMiddleware` rejects declared bodies above
+  `MAX_REQUEST_BYTES` and buffers chunked bodies up to the same limit before
+  routing. Endpoint-specific limits still apply to documents, CSV and webhooks.
+- Agent and workforce tool arguments are validated against the tool's JSON
+  schema before dispatch. Unknown tools, denied tools and arguments outside the
+  caller's permission scope fail closed.
+- LLM JSON schemas are size-bounded before provider calls.
+
+### Outbound requests
+
+- Connector and LLM HTTP clients use `PinnedHTTPTransport`. It resolves the
+  host, rejects private, loopback, link-local and metadata addresses unless
+  explicitly allowed, pins the validated IP for the connection and preserves
+  the hostname for TLS verification.
+- Redirects are not followed implicitly. Each redirect target must be validated
+  by the caller.
+- Provider base URLs require HTTPS unless `LLM_ALLOW_INSECURE_HTTP=true` in a
+  development environment. Production rejects that flag.
+- `CONNECTOR_ALLOW_PRIVATE_NETWORKS` and `LLM_ALLOW_PRIVATE_NETWORKS` are
+  explicit opt-ins and must stay false on public deployments.
+- Logs redact URL credentials, bearer tokens and provider-key prefixes.
 
 ### HTTP hardening
 
@@ -309,6 +330,28 @@ Remaining production hardening:
   signature over the raw body plus a fresh timestamp.
 - Prefer per-tenant encryption keys for connector credentials in a future
   release.
+
+## Layer 11 LLM gateway security
+
+- Provider API keys are encrypted with `CredentialCipher` and never returned
+  by a schema. Rotation replaces the encrypted value and updates the rotation
+  timestamp.
+- Tenant, provider and routing-policy identifiers are resolved inside the
+  authenticated organization. A cross-tenant provider or policy id returns
+  `404` or `400`, never another tenant's record.
+- Routing policies cannot silently change provider for a sensitive operation.
+  Industrial investigations are sensitive by default and reject automatic
+  fallback.
+- Usage events store metadata, token counts, cost and normalized errors. They
+  never store prompts, responses, credentials or raw provider bodies.
+- Provider errors are normalized to stable categories; logs contain provider,
+  category and organization only. Do not add prompt text to logs or error
+  details.
+- Provider base URLs are admin-managed. Treat them as outbound network policy:
+  do not allow tenant users to set arbitrary internal targets in a deployment
+  that exposes the service to untrusted administrators.
+- Prompts and completions are customer data. Apply the tenant's retention and
+  data-processing agreement before sending them to any provider.
 
 ## Reporting
 

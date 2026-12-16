@@ -40,6 +40,16 @@ class InboxSort(StrEnum):
     DUE = "due"
 
 
+class InboxSourceGroup(StrEnum):
+    ALL = "all"
+    EMAIL = "email"
+    TEAMS = "teams"
+    SLACK = "slack"
+    WHATSAPP = "whatsapp"
+    PRODUCTION = "production"
+    AI_WORKFORCE = "ai_workforce"
+
+
 class InboxSortDirection(StrEnum):
     ASC = "asc"
     DESC = "desc"
@@ -94,6 +104,9 @@ class InboxPageRead(APIModel):
 class InboxPollRead(APIModel):
     revision: str
     counts: dict[str, int]
+    source_counts: dict[str, int] = Field(default_factory=dict)
+    status_counts: dict[str, int] = Field(default_factory=dict)
+    current_employee_id: str | None = None
     latest_updated_at: datetime | None = None
     generated_at: datetime
 

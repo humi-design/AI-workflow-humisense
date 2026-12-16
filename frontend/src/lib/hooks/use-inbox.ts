@@ -25,12 +25,12 @@ function invalidateInbox(queryClient: ReturnType<typeof useQueryClient>) {
   void queryClient.invalidateQueries({ queryKey: ["approvals"] });
 }
 
-export function useInbox(query: InboxQuery) {
+export function useInbox(query: InboxQuery, enabled = true) {
   const token = getAccessToken();
   return useQuery({
     queryKey: ["inbox", token, query],
     queryFn: () => fetchInboxItems(query),
-    enabled: Boolean(token),
+    enabled: Boolean(token && enabled),
     retry: false,
     placeholderData: (previous) => previous,
   });

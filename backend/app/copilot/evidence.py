@@ -29,7 +29,8 @@ from app.models.work import Task, WorkItem
 from app.repositories.base import utcnow
 from app.schemas.canary import CanaryDataQuery
 from app.services.canary import CanaryService
-from app.services.permissions import INDUSTRIAL_READ, WORK_READ
+from app.services.memory import MemoryService
+from app.services.permissions import INDUSTRIAL_READ, MEMORY_READ, WORK_READ
 
 
 def _evidence_id(source: str, *parts: object) -> str:
@@ -103,6 +104,8 @@ class EvidenceRetriever:
                 )
             elif source == "shift_handover":
                 bundles.append(await self.shift_handover(organization_id, intent))
+            elif source == "memory":
+                bundles.append(await self.memory(organization_id, intent))
             else:
                 bundles.append(
                     EvidenceBundle(
@@ -801,6 +804,66 @@ class EvidenceRetriever:
             for row in rows
         ]
         return EvidenceBundle(source="previous_investigations", status="ok", items=items)
+
+    async def memory(self, organization_id: str, intent: Any) -> EvidenceBundle:
+        if MEMORY_READ not in self.permissions:
+            return EvidenceBundle(
+                source="memory",
+                status="unavailable",
+                detail="Your role cannot read organizational memory.",
+            )
+        if not self.user_id:
+            return EvidenceBundle(
+                source="memory",
+                status="unavailable",
+                detail="No user context is available for organizational memory.",
+            )
+        items = await MemoryService(self.session, settings=self.settings).context(
+            organization_id=organization_id,
+            user_id=self.user_id,
+            permissions=self.permissions,
+            query=intent.question,
+        )
+        if not items:
+            return EvidenceBundle(
+                source="memory",
+                status="no_data",
+                detail="No organization-scoped memory matched this question.",
+            )
+        evidence_items = [
+            Evidence(
+                evidence_id=_evidence_id(
+                    "memory", item["source_id"], item["metadata"].get("citation")
+                ),
+                source_type="memory",
+                source_id=item["source_id"],
+                evidence_category="organizational_memory",
+                retrieval_timestamp=utcnow(),
+                observed_text=item["excerpt"],
+                provenance={
+                    "table": "memory_records",
+                    "memory_type": item["metadata"].get("memory_type"),
+                    "source": item["metadata"].get("source"),
+                    "source_reference": item["metadata"].get("source_reference"),
+                    "version": item["metadata"].get("version"),
+                },
+                details=item["metadata"],
+                synthetic=False,
+                limitations=(
+                    "Organizational memory can include unverified AI output or outdated "
+                    "human records. Check the verification status and source before acting."
+                ),
+            )
+            for item in items
+        ]
+        return EvidenceBundle(
+            source="memory",
+            status="ok",
+            items=evidence_items,
+            limitations=[
+                "Memory retrieval is permission-scoped and hybrid (keyword plus vector) ranked."
+            ],
+        )
 
     async def shift_handover(self, organization_id: str, intent: Any) -> EvidenceBundle:
         if WORK_READ not in self.permissions:

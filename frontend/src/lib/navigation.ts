@@ -1,5 +1,6 @@
 import {
   Antenna,
+  BrainCircuit,
   Cpu,
   Factory,
   House,
@@ -90,6 +91,12 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     label: "Knowledge",
     items: [
+      {
+        to: "/memory",
+        label: "Memory",
+        description: "Verified facts, decisions and history used by AI.",
+        icon: BrainCircuit,
+      },
       {
         to: "/documents",
         label: "Documents",

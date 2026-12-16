@@ -415,3 +415,72 @@ request → get_principal → session, user, organization, membership, MFA polic
 - Email delivery is a cron-driven outbox, not a broker-backed worker.
 - Readiness covers MySQL only; additional dependencies must be added to
   `SystemService.readiness`.
+
+
+## Layer 10 AI Companion boundary
+
+- `app/companion` is a consumer of existing work, industrial, Copilot and
+  workforce services. It does not own a second task or approval model.
+- `CompanionContextAssembler` is deterministic and permission-aware. It runs
+  before the optional LLM call and records section statuses for missing sources.
+- Companion conversations are collaboration conversations with
+  `metadata_json.surface = "companion"` and remain private to their creator
+  inside the organization.
+- Handoffs create existing tasks, approvals, Copilot investigations or
+  workforce runs. Approval handoffs keep the separation-of-duties rule.
+- The LLM only synthesizes narrative and citations. It cannot grant access,
+  execute an action or invent a source.
+
+## Layer 13 production intelligence boundary
+
+- `app/production/contracts.py` owns production vocabularies;
+  `app/services/production.py` owns aggregation, monitoring, trends, data health,
+  targets, downtime, alert evaluation and reports.
+- The service reads existing `sensor_readings`, `ml_findings`, production lines,
+  machines and tags. It does not duplicate telemetry or ML storage.
+- Output uses a production-count tag and an explicit baseline. Missing, stale
+  and bad-quality readings produce `no_data`, `stale` or `bad_quality`.
+  Utilization is `unavailable` without reliable downtime events; OEE is never
+  fabricated.
+- Alerts are advisory records. Acknowledging, assigning, resolving and creating
+  maintenance tasks do not approve or execute production changes.
+- Copilot investigations are linked by tenant-scoped ID or created through the
+  existing Copilot service. Production reports preserve evidence status and
+  limitations.
+
+## Layer 12 organizational memory boundary
+
+- `app/memory` owns controlled vocabularies and the deterministic local
+  embedder. `app/services/memory.py` owns ingest, deduplication, chunking,
+  search, feedback, versions, learning events and retention metadata.
+- Memory is a consumer of existing documents, tasks, investigations, workflow
+  runs, knowledge records and connected records. It does not duplicate those
+  stores; ingest creates a durable retrieval record with provenance.
+- Every retrieval applies the tenant clause and the caller's access scope in
+  the service. Private records are owner-only; department records require the
+  caller's employee department.
+- Copilot, Companion and AI Workforce retrieve memory through the service. The
+  LLM never receives memory the caller cannot read.
+- Feedback is append-only and corrections create a new immutable version.
+  Verification status is explicit; stale or incorrect memory is not silently
+  reused.
+
+## Layer 11 multi-provider LLM gateway boundary
+
+- `app/llm` owns the vendor-neutral request/response contracts and the
+  OpenAI, Anthropic, Groq and Gemini adapters. `app/services/llm_gateway.py`
+  owns tenant configuration, routing, fallback, usage and circuit state.
+- Copilot, AI Workforce and AI Companion call `LLMGateway.complete` or
+  `LLMGateway.stream`; no feature module calls a vendor SDK or HTTP endpoint.
+- Routing policies are keyed by operation type and organization. A request
+  uses only the default provider unless an enabled policy explicitly opts into
+  fallback. Industrial investigations default to sensitive and cannot fall
+  back automatically.
+- Provider adapters normalize authentication, rate-limit, timeout, network,
+  model, invalid-request, invalid-response and structured-output failures.
+  Retries apply only to transient categories.
+- Every attempt is recorded in `llm_usage_events` with provider, model,
+  operation, user, latency, attempt count, token usage, cost, error category
+  and fallback attribution. Prompts and credentials are never stored there.
+- Prometheus counters and a duration histogram are emitted at the gateway, so
+  all callers share the same observability path.

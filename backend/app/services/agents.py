@@ -28,6 +28,7 @@ from app.schemas.ai_platform import AgentCreate, AgentRunRequest
 from app.schemas.work import ApprovalCreate, TaskCreate
 from app.services.llm_gateway import LLMGateway
 from app.services.work import ApprovalService, TaskService
+from app.workforce.registry import tool_spec, validate_tool_arguments
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +124,9 @@ class AgentService:
             raise ForbiddenError("This tool is permanently denied for agents.")
         if tool not in agent.allowed_tools:
             raise ForbiddenError("This tool is not allowed for the selected agent.")
+        spec = tool_spec(tool)
+        if spec is not None:
+            validate_tool_arguments(spec, arguments)
         if tool in CONSEQUENTIAL_TOOLS:
             if not task_id:
                 raise BadRequestError(
@@ -203,6 +207,8 @@ class AgentService:
                         ),
                     ],
                 ),
+                operation="agent_tool",
+                user_id=actor_user_id,
             )
             return {
                 "draft": response.content,
@@ -289,6 +295,7 @@ class AgentService:
                 ),
                 provider=agent.provider,
                 operation="agent_run",
+                user_id=actor_user_id,
             )
             run.status = "succeeded"
             run.output_text = response.content[:20000]

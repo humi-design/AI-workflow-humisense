@@ -8,6 +8,7 @@ routed to the owning entity so there is one source of truth per item.
 from __future__ import annotations
 
 import uuid
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -64,6 +65,7 @@ from app.schemas.inbox import (
     InboxRecommendationRead,
     InboxSort,
     InboxSortDirection,
+    InboxSourceGroup,
     InboxStatusUpdate,
     InboxWorkItemCreate,
 )
@@ -164,6 +166,14 @@ _TASK_TERMINAL = {
 }
 _ANOMALY_TERMINAL = {AnomalyStatus.RESOLVED, AnomalyStatus.DISMISSED}
 _INDUSTRIAL_SOURCES = {"canary", "industrial_alert", "ml", "mqtt", "opcua"}
+_SOURCE_GROUPS: dict[InboxSourceGroup, set[str]] = {
+    InboxSourceGroup.EMAIL: {"email"},
+    InboxSourceGroup.TEAMS: {"teams"},
+    InboxSourceGroup.SLACK: {"slack"},
+    InboxSourceGroup.WHATSAPP: {"whatsapp_business"},
+    InboxSourceGroup.PRODUCTION: _INDUSTRIAL_SOURCES,
+    InboxSourceGroup.AI_WORKFORCE: {"ai_task", "ai_workforce", "workforce", "copilot"},
+}
 
 
 @dataclass
@@ -212,6 +222,7 @@ class InboxService:
         category: InboxCategory = InboxCategory.ALL,
         query: str | None = None,
         source: str | None = None,
+        source_group: InboxSourceGroup = InboxSourceGroup.ALL,
         priority: WorkItemPriority | None = None,
         status: str | None = None,
         assigned_employee_id: str | None = None,
@@ -231,6 +242,7 @@ class InboxService:
                 item,
                 query=query,
                 source=source,
+                source_group=source_group,
                 priority=priority,
                 status=status,
                 assigned_employee_id=assigned_employee_id,
@@ -268,6 +280,9 @@ class InboxService:
         return InboxPollRead(
             revision=self._revision(items),
             counts=self._counts(items),
+            source_counts=dict(Counter(item.source for item in items)),
+            status_counts=dict(Counter(item.status for item in items)),
+            current_employee_id=context.current_employee_id,
             latest_updated_at=latest,
             generated_at=utcnow(),
         )
@@ -1493,6 +1508,7 @@ class InboxService:
         *,
         query: str | None,
         source: str | None,
+        source_group: InboxSourceGroup,
         priority: WorkItemPriority | None,
         status: str | None,
         assigned_employee_id: str | None,
@@ -1500,6 +1516,9 @@ class InboxService:
     ) -> bool:
         if source and item.source != source:
             return False
+        if source_group is not InboxSourceGroup.ALL:
+            if item.source not in _SOURCE_GROUPS.get(source_group, set()):
+                return False
         if priority is not None and item.priority != priority:
             return False
         if status and item.status != status:

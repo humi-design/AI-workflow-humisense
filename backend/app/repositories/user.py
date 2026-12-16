@@ -6,6 +6,8 @@ from datetime import datetime
 
 from sqlalchemy import select
 
+from app.models.enums import MembershipStatus
+from app.models.membership import OrganizationMembership
 from app.models.user import User
 from app.repositories.base import BaseRepository
 
@@ -17,6 +19,18 @@ class UserRepository(BaseRepository[User]):
         stmt = select(User).where(
             self._tenant_clause(organization_id),
             User.email == email,
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
+    async def get_for_member(self, *, organization_id: str, user_id: str) -> User | None:
+        stmt = (
+            select(User)
+            .join(OrganizationMembership, OrganizationMembership.user_id == User.id)
+            .where(
+                User.id == user_id,
+                OrganizationMembership.organization_id == organization_id,
+                OrganizationMembership.status == MembershipStatus.ACTIVE,
+            )
         )
         return (await self._session.execute(stmt)).scalar_one_or_none()
 

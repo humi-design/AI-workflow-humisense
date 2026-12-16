@@ -90,6 +90,9 @@ METRICS.describe("humisense_connector_fetches_total", "Connector fetches by conn
 METRICS.describe("humisense_connector_records_total", "Records ingested by connector.")
 METRICS.describe("humisense_llm_requests_total", "LLM requests by provider and result.")
 METRICS.describe("humisense_llm_tokens_total", "LLM tokens by provider and direction.")
+METRICS.describe(
+    "humisense_llm_request_duration_seconds", "LLM request duration by provider.", "histogram"
+)
 METRICS.describe("humisense_ml_predictions_total", "ML predictions by model type.")
 METRICS.describe("humisense_agent_runs_total", "Agent runs by status.")
 METRICS.describe("humisense_workflow_runs_total", "Workflow runs by status.")

@@ -212,6 +212,31 @@ async def evaluate_alerts(context: TaskContext) -> None:
     )
 
 
+@register_task(
+    "production-alert-evaluate",
+    "Evaluate industrial threshold, ML, quality, stale and operational alerts.",
+)
+async def evaluate_production_alerts(context: TaskContext) -> None:
+    from sqlalchemy import select
+
+    from app.models.organization import Organization
+    from app.services.production import ProductionIntelligenceService
+
+    if not context.settings.production_enabled:
+        return
+    fired = 0
+    async with context.database.session_factory()() as session:
+        organizations = list((await session.execute(select(Organization.id))).scalars().all())
+        for organization_id in organizations:
+            service = ProductionIntelligenceService(session, settings=context.settings)
+            fired += len(await service.evaluate_alerts(organization_id=organization_id))
+        await session.commit()
+    context.logger.info(
+        "task_completed",
+        extra={"event": "task_completed", "task": "production-alert-evaluate", "fired": fired},
+    )
+
+
 @register_task("provider-health", "Test configured LLM providers and record their state.")
 async def provider_health(context: TaskContext) -> None:
     from sqlalchemy import select

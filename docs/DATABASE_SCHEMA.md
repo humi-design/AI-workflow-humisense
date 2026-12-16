@@ -78,7 +78,51 @@ Tables: **84 business tables** plus `alembic_version` managed by Alembic.
 
 All tables carry `organization_id`. `ml_models` is unique on
 `(organization_id, name, version)`. The latest migration is
-`e2b3c4d5e6f7`.
+`305df85840d1` (Layer 13 production intelligence).
+
+## Layer 11 LLM gateway storage
+
+`llm_provider_configs` gains model allow-lists, output/temperature/timeout
+defaults, retry policy, key-rotation timestamp, health and circuit-breaker
+state. `llm_usage_events` gains request type, user, duration, attempt count,
+error category and fallback attribution. A new tenant table holds routing:
+
+| Table | Purpose |
+| --- | --- |
+| `llm_routing_policies` | One operation-type policy per organization with primary provider/model, optional fallback chain, sensitivity and fallback opt-in |
+
+The unique key is `(organization_id, operation_type)`. Provider credentials
+remain encrypted and are never returned by a schema.
+
+## Layer 12 organizational memory storage
+
+| Table | Purpose |
+| --- | --- |
+| `memory_records` | Canonical memory, verification state, access scope, content hash, duplicate link and retention |
+| `memory_chunks` | Retrieval chunks with embedding payload, model, section and source reference |
+| `memory_versions` | Immutable snapshots for creates, updates and corrections |
+| `memory_feedback` | Append-only confirm, correct, outdated, incorrect and missing-context feedback |
+| `memory_learning_events` | Outcome and repeated-pattern events linked to records |
+
+`memory_records` is unique on `(organization_id, content_hash)` for duplicate
+detection and on `(organization_id, source, source_id)` for source idempotency.
+Search excludes `duplicate_of_id` rows and expired retention rows.
+
+## Layer 13 production intelligence storage
+
+| Table | Purpose |
+| --- | --- |
+| `production_targets` | Explicit line or machine target for a metric and period |
+| `downtime_events` | Downtime start/end, reason, reliability, source and machine/line scope |
+| `industrial_alerts` | Deduplicated threshold, ML, quality, stale and operational alerts |
+| `industrial_alert_rules` | Enabled threshold, range, change and data-quality rules |
+| `production_reports` | Generated report payload, period, scope, status and evidence metadata |
+
+`industrial_alerts` is unique on `(organization_id, dedupe_key)`.
+`production_reports` and `production_targets` carry optional line and machine
+scope; every service call validates those IDs inside the caller's organization.
+The Layer 13 downgrade drops the tables directly because MySQL refuses to drop
+an index that backs a foreign key.
 
 ## Conventions
 
@@ -88,3 +132,20 @@ All tables carry `organization_id`. `ml_models` is unique on
 - Soft deletion uses `deleted_at` where history must be preserved.
 - Financial values must use `DECIMAL`, never floating point.
 - JSON is reserved for variable payloads, not core relational fields.
+
+
+## Layer 10 AI Companion storage
+
+The companion reuses existing collaboration tables; it adds no migration.
+
+| Table | Companion use |
+| --- | --- |
+| `conversations` | One private thread per user; `metadata_json.surface = "companion"`, `context_refs`, `retention_days` and last context sections |
+| `messages` | User and assistant turns; assistant metadata stores citations, context sections, warnings, provider/model and `used_llm` |
+| `tasks` | Handoff target for `task`, `report` and `approval` requests |
+| `approvals` | Handoff target for approval requests; normal separation-of-duties rules apply |
+| `copilot_investigations` | Handoff target for investigation requests |
+| `agent_runs` | Handoff target for workforce requests |
+
+Retention data class `companion_conversations` deletes only conversations whose
+metadata surface is `companion`, plus their messages.

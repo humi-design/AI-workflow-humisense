@@ -1,10 +1,14 @@
 import { createContext, useContext } from "react";
 
+import type { CompanionContextRef } from "@/lib/api/companion";
+
 export interface WorkspaceOrganization {
   id: string;
   name: string;
   slug: string;
 }
+
+export type CompanionOpenContext = string | CompanionContextRef;
 
 export interface ShellContextValue {
   organization: WorkspaceOrganization;
@@ -12,7 +16,7 @@ export interface ShellContextValue {
   setOrganization: (organization: WorkspaceOrganization) => void;
   openSearch: () => void;
   openNotifications: () => void;
-  openCompanion: (contextLabel?: string) => void;
+  openCompanion: (context?: CompanionOpenContext) => void;
   closeCompanion: () => void;
 }
 

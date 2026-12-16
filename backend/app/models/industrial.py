@@ -183,6 +183,7 @@ class Anomaly(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __table_args__ = (
         Index("ix_anomalies_org_status", "organization_id", "status"),
         Index("ix_anomalies_org_detected", "organization_id", "detected_at"),
+        Index("ix_anomalies_org_assignee", "organization_id", "assigned_employee_id"),
     )
 
     organization_id: Mapped[str] = mapped_column(

@@ -131,6 +131,7 @@ class CopilotReasoner:
         self,
         *,
         organization_id: str,
+        user_id: str | None,
         question: str,
         intent: Any,
         evidence: list[Evidence],
@@ -174,6 +175,7 @@ class CopilotReasoner:
                     schema_name="copilot_investigation",
                 ),
                 operation="copilot_investigation",
+                user_id=user_id,
             )
             parsed = json.loads(response.content)
             return self._validated(parsed, evidence=evidence, fallback=fallback, response=response)

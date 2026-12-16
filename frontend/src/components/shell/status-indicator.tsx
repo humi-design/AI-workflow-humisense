@@ -80,12 +80,14 @@ export function statusToneFor(value: string): StatusTone {
     case "ok":
     case "approved":
     case "success":
+    case "verified":
       return "ok";
     case "in_progress":
     case "ai_working":
     case "awaiting_approval":
     case "maintenance":
     case "warning":
+    case "outdated":
       return "warning";
     case "blocked":
     case "fault":
@@ -93,10 +95,12 @@ export function statusToneFor(value: string): StatusTone {
     case "failed":
     case "rejected":
     case "error":
+    case "incorrect":
       return "critical";
     case "new":
     case "triaged":
     case "idle":
+    case "unverified":
       return "info";
     default:
       return "neutral";

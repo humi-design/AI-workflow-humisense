@@ -19,6 +19,15 @@ export type InboxCategory =
 
 export type InboxSort = "received" | "updated" | "priority" | "due";
 
+export type InboxSourceGroup =
+  | "all"
+  | "email"
+  | "teams"
+  | "slack"
+  | "whatsapp"
+  | "production"
+  | "ai_workforce";
+
 export interface ApiInboxItem {
   id: string;
   item_type: InboxItemType;
@@ -68,6 +77,9 @@ export interface ApiInboxPage {
 export interface ApiInboxPoll {
   revision: string;
   counts: Record<string, number>;
+  source_counts: Record<string, number>;
+  status_counts: Record<string, number>;
+  current_employee_id: string | null;
   latest_updated_at: string | null;
   generated_at: string;
 }
@@ -167,6 +179,7 @@ export interface InboxQuery {
   category?: InboxCategory;
   q?: string;
   source?: string;
+  source_group?: InboxSourceGroup;
   priority?: WorkItemPriority;
   status?: string;
   assigned_employee_id?: string;
@@ -198,6 +211,9 @@ export async function fetchInboxItems(params: InboxQuery = {}): Promise<ApiInbox
   if (params.category && params.category !== "all") search.set("category", params.category);
   if (params.q) search.set("q", params.q);
   if (params.source) search.set("source", params.source);
+  if (params.source_group && params.source_group !== "all") {
+    search.set("source_group", params.source_group);
+  }
   if (params.priority) search.set("priority", params.priority);
   if (params.status) search.set("status", params.status);
   if (params.assigned_employee_id) {

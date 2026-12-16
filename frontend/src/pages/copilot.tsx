@@ -8,11 +8,13 @@ import {
   MessageSquarePlus,
   Send,
   ShieldCheck,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { useShell } from "@/components/layout/shell-context";
 import { ActionRow } from "@/components/copilot/action-row";
 import { InvestigationView, MessageBubble } from "@/components/copilot/investigation-view";
 import { PageHeader } from "@/components/shell/page-header";
@@ -48,6 +50,7 @@ const SUGGESTIONS = [
 
 export function CopilotPage() {
   const queryClient = useQueryClient();
+  const { openCompanion } = useShell();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
   const [assetId, setAssetId] = useState("");
@@ -207,9 +210,32 @@ export function CopilotPage() {
           </>
         }
         actions={
-          <Button variant="outline" onClick={() => createConversation.mutate()} disabled={createConversation.isPending}>
-            <MessageSquarePlus aria-hidden="true" />New investigation
-          </Button>
+          <>
+            <Button
+              variant="outline"
+              onClick={() =>
+                openCompanion(
+                  selectedConversation
+                    ? {
+                        type: "conversation",
+                        id: selectedConversation.id,
+                        label: selectedConversation.title,
+                      }
+                    : "Industrial Copilot",
+                )
+              }
+            >
+              <Sparkles aria-hidden="true" />
+              Ask Companion
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => createConversation.mutate()}
+              disabled={createConversation.isPending}
+            >
+              <MessageSquarePlus aria-hidden="true" />New investigation
+            </Button>
+          </>
         }
       />
 

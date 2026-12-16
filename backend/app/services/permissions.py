@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.identity import Role
+from app.models.identity import Permission, Role
 from app.repositories.identity import PermissionRepository, RoleRepository
 
 ORGANIZATION_READ = "organization.read"
@@ -28,6 +29,12 @@ COPILOT_READ = "copilot.read"
 COPILOT_USE = "copilot.use"
 COPILOT_KNOWLEDGE_MANAGE = "copilot.knowledge_manage"
 COPILOT_MANAGE = "copilot.manage"
+MEMORY_READ = "memory.read"
+MEMORY_WRITE = "memory.write"
+MEMORY_MANAGE = "memory.manage"
+MEMORY_FEEDBACK = "memory.feedback"
+PRODUCTION_READ = "production.read"
+PRODUCTION_MANAGE = "production.manage"
 OPERATIONS_MANAGE = "operations.manage"
 AUDIT_READ = "audit.read"
 ADMIN_ACCESS = "admin.access"
@@ -54,6 +61,15 @@ DEFAULT_PERMISSIONS: dict[str, tuple[str, str]] = {
     COPILOT_USE: ("Run investigations and prepare Copilot actions", "copilot"),
     COPILOT_KNOWLEDGE_MANAGE: ("Upload and remove Copilot knowledge sources", "copilot"),
     COPILOT_MANAGE: ("Manage all Copilot records in the organization", "copilot"),
+    MEMORY_READ: ("Search and read organizational memory", "memory"),
+    MEMORY_WRITE: ("Ingest and update organizational memory", "memory"),
+    MEMORY_MANAGE: ("Delete, correct and administer organizational memory", "memory"),
+    MEMORY_FEEDBACK: ("Confirm, correct or flag organizational memory", "memory"),
+    PRODUCTION_READ: ("Read production monitoring, trends and reports", "production"),
+    PRODUCTION_MANAGE: (
+        "Manage production alerts, targets, downtime and reports",
+        "production",
+    ),
     OPERATIONS_MANAGE: ("Manage retention, alerts and operations", "operations"),
     AUDIT_READ: ("Read audit events", "operations"),
     ADMIN_ACCESS: ("Access administration", "administration"),
@@ -81,6 +97,11 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, tuple[str, frozenset[str]]] = {
                 ML_OPERATE,
                 COPILOT_READ,
                 COPILOT_USE,
+                MEMORY_READ,
+                MEMORY_WRITE,
+                MEMORY_FEEDBACK,
+                PRODUCTION_READ,
+                PRODUCTION_MANAGE,
             }
         ),
     ),
@@ -95,6 +116,8 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, tuple[str, frozenset[str]]] = {
                 AI_READ,
                 ML_READ,
                 COPILOT_READ,
+                MEMORY_READ,
+                PRODUCTION_READ,
             }
         ),
     ),
@@ -109,6 +132,9 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, tuple[str, frozenset[str]]] = {
                 AI_READ,
                 ML_READ,
                 COPILOT_READ,
+                MEMORY_READ,
+                MEMORY_FEEDBACK,
+                PRODUCTION_READ,
             }
         ),
     ),
@@ -123,6 +149,9 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, tuple[str, frozenset[str]]] = {
                 AI_READ,
                 ML_READ,
                 COPILOT_READ,
+                MEMORY_READ,
+                MEMORY_FEEDBACK,
+                PRODUCTION_READ,
             }
         ),
     ),
@@ -133,7 +162,13 @@ async def ensure_permission_catalog(session: AsyncSession) -> None:
     repo = PermissionRepository(session)
     for code, (name, category) in DEFAULT_PERMISSIONS.items():
         if await repo.get_by_code(code) is None:
-            await repo.create(code=code, name=name, category=category)
+            # Concurrent first registrations can race the check; INSERT IGNORE
+            # keeps the global catalogue idempotent without aborting the tenant.
+            await session.execute(
+                insert(Permission)
+                .prefix_with("IGNORE")
+                .values(code=code, name=name, category=category)
+            )
 
 
 async def ensure_default_roles(session: AsyncSession, *, organization_id: str) -> dict[str, Role]:

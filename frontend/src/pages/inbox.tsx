@@ -1244,7 +1244,17 @@ export function InboxPage() {
                 canDecide={canDecide}
                 employees={employeeOptions}
                 onClose={closeDetail}
-                onAskCompanion={() => openCompanion(detail.data?.item.title)}
+                onAskCompanion={() => {
+                  const item = detail.data?.item;
+                  if (!item) return;
+                  if (item.work_item_id) {
+                    openCompanion({ type: "work_item", id: item.work_item_id, label: item.title });
+                  } else if (item.task_id) {
+                    openCompanion({ type: "task", id: item.task_id, label: item.title });
+                  } else {
+                    openCompanion(item.title);
+                  }
+                }}
                 onNotice={setNotice}
               />
             </div>

@@ -202,6 +202,12 @@ async def seed_demo(
         employees.append(employee)
     await session.flush()
 
+    from app.services.workforce import WorkforceService
+
+    await WorkforceService(session, settings=settings).ensure_default_agents(
+        organization_id=organization.id, actor_user_id=users[0].id
+    )
+
     lines: dict[str, ProductionLine] = {}
     machines: list[Machine] = []
     for line_code, line_name, machine_code, machine_name, machine_type, status in MACHINES:

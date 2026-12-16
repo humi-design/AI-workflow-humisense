@@ -300,3 +300,106 @@ Layer 02 has a strong schema and partial backend implementation, but it is not p
 - Added `/copilot` frontend workspace, typed API client and tests.
 - Verified: 171 backend tests, ruff clean, Alembic drift clean, frontend lint,
   38 Vitest tests and production build.
+
+
+## Layer 10 AI Companion update (2026-12-16)
+
+- [x] Private per-user companion conversations with search, rename, delete and
+  retention expiry.
+- [x] Bounded context assembly from assigned work, tasks, knowledge, documents,
+  recent conversations, decisions, industrial evidence and investigations.
+- [x] Explicit context references for work items, tasks, machines, lines,
+  conversations, investigations, documents and knowledge.
+- [x] Deterministic authorization and citation filtering before/after the LLM.
+- [x] Task, report, workforce, investigation and approval handoffs with audit
+  events and separation of duties.
+- [x] `/companion` workspace, global slide-over and Production/Inbox/Copilot/
+  Workforce entry points.
+- [x] Backend and frontend tests, five Playwright browser tests, lint,
+  typecheck and production build.
+- [ ] Live provider evaluation against a labelled industrial corpus.
+- [ ] Vector retrieval for large document and knowledge libraries.
+
+## Layer 11 multi-provider LLM gateway update (2026-12-16)
+
+- [x] Centralized `LLMGateway` used by Industrial Copilot, AI Workforce and AI
+  Companion.
+- [x] OpenAI, Anthropic Claude and Groq adapters with chat, structured output,
+  streaming, usage, model information, timeout, retry and normalized errors.
+- [x] Tenant-scoped provider configuration, encrypted keys and key rotation.
+- [x] Operation-type routing policies with opt-in fallback and a sensitive
+  operation guard.
+- [x] Per-attempt usage, latency, token, cost, error and fallback events.
+- [x] Circuit breaker, monthly token quota, cancellation and request timeouts.
+- [x] `/ai/models`, routing-policy and usage-event APIs; Settings UI for
+  provider capabilities, routing policies and recent gateway events.
+- [x] Migration `c1d2e3f4a5b6`, focused tests and documentation.
+- [ ] Live provider smoke tests with customer-owned keys in staging.
+- [ ] Shared Redis-backed rate limiting if multi-region throughput requires it.
+
+
+## Layer 12 organizational memory update (2026-12-16)
+
+- [x] Tenant-scoped memory records, chunks, versions, feedback and learning
+  events with migration `25498d2347d0`.
+- [x] Keyword, semantic and hybrid retrieval with citations and verification
+  ranking.
+- [x] Document, task, investigation, workflow, knowledge and connected-record
+  ingestion with content-hash deduplication.
+- [x] Append-only feedback and immutable correction versions.
+- [x] Copilot evidence, Companion context, AI Workforce tool and retention
+  integration.
+- [x] `/memory` workspace, typed client and frontend test.
+- [ ] Live embedding-provider evaluation against a labelled corpus.
+- [ ] Cross-encoder reranking for very large memory stores.
+
+## Layer 13 production intelligence (2026-12-16)
+
+Layer 13 is implemented and verified.
+
+- Backend: production contracts, models, repositories, schemas, service,
+  endpoints, permissions, router and `production-alert-evaluate` job.
+- Data: `production_targets`, `downtime_events`, `industrial_alerts`,
+  `industrial_alert_rules`, `production_reports`; migration `305df85840d1`.
+- Frontend: `/production` production intelligence surface and typed API client.
+- Tests: `tests/test_production.py`, production API/page unit tests and
+  `e2e/production.spec.ts`.
+- Docs: `docs/LAYER_13_PRODUCTION_INTELLIGENCE.md`.
+
+Verification: backend 205 passed, frontend 49 passed, Playwright 6 passed,
+lint/typecheck/build passed, migration round trip passed.
+
+## Layer 14 Humisense Mini (2026-12-16)
+
+Layer 14 is implemented and verified.
+
+- [x] Compact summary API with open/resolved counts, source availability,
+  current employee and notification badge.
+- [x] Actionable notification feed for approvals, important work, AI results,
+  production alerts and failed AI tasks.
+- [x] Server-side inbox source groups and richer poll counts.
+- [x] Floating Mini with collapsed/expanded states, responsive layout,
+  relevant source filters and capped work list.
+- [x] Quick actions for open, assign to me, ask AI, Industrial Copilot,
+  approval review and resolve.
+- [x] Compact AI companion for ask, summarize, draft and task handoff.
+- [x] Per-user, per-organization preferences, configurable shortcut and badge.
+- [x] Backend, frontend and Playwright tests; lint, typecheck and build.
+- [ ] Mini notification preferences for per-category mute and quiet hours.
+- [ ] Optional native desktop notifications if the product needs them.
+
+Verification: backend 208 passed, frontend 53 passed, Playwright 7 passed,
+lint/typecheck/build passed, no Layer 14 migration required.
+
+## Layer 15 security, audit and production hardening (2026-12-16)
+
+Layer 15 is implemented and verified.
+
+- [x] Global request-body limit for declared and chunked bodies.
+- [x] SSRF-safe pinned transport for connector and LLM outbound requests.
+- [x] Tool-argument JSON-schema validation and tenant-scoped user validation.
+- [x] Log redaction for URL credentials, bearer tokens and provider keys.
+- [x] Audit events for AI completions, connector tests and document downloads.
+- [x] Production checks for insecure LLM HTTP and unencrypted SMTP.
+- [x] Layer 07 document-download regression fixed.
+- [ ] External audit-chain anchoring and log shipping.

@@ -208,6 +208,11 @@ class Approval(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     target_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     change_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    parameters_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    evidence_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
     status: Mapped[ApprovalStatus] = mapped_column(
         enum_type(ApprovalStatus),
         nullable=False,
@@ -217,6 +222,17 @@ class Approval(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     decision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    revision_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    revision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reassigned_to_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    reassigned_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    edited_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     executed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     execution_result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     verification_result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
