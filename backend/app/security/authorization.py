@@ -51,6 +51,8 @@ def required_permission(path: str, method: str) -> str | None:
         return None  # Platform routes require the separate platform-admin boundary.
     if path.startswith("/api/v1/audit-events"):
         return AUDIT_READ
+    if path.startswith("/api/v1/inbox"):
+        return WORK_READ if method == "GET" else WORK_WRITE
     if path.startswith("/api/v1/approvals"):
         if "/decision" in path or path.endswith("/result"):
             return APPROVAL_DECIDE

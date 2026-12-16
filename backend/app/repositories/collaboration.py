@@ -103,6 +103,46 @@ class DocumentRepository(BaseRepository[Document]):
         )
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
+    async def list_unlinked(
+        self, *, organization_id: str, limit: int = 200, offset: int = 0
+    ) -> list[Document]:
+        stmt = (
+            select(Document)
+            .where(
+                *self._scoped_where(organization_id),
+                Document.work_item_id.is_(None),
+                Document.task_id.is_(None),
+            )
+            .order_by(Document.created_at.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def list_for_work_item(
+        self, *, organization_id: str, work_item_id: str
+    ) -> list[Document]:
+        stmt = (
+            select(Document)
+            .where(
+                *self._scoped_where(organization_id),
+                Document.work_item_id == work_item_id,
+            )
+            .order_by(Document.created_at.desc())
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def list_for_task(self, *, organization_id: str, task_id: str) -> list[Document]:
+        stmt = (
+            select(Document)
+            .where(
+                *self._scoped_where(organization_id),
+                Document.task_id == task_id,
+            )
+            .order_by(Document.created_at.desc())
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
+
 
 class KnowledgeRecordRepository(BaseRepository[KnowledgeRecord]):
     model = KnowledgeRecord

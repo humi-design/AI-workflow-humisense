@@ -94,6 +94,31 @@ class PermissionRepository:
         )
         return set((await self._session.execute(stmt)).scalars().all())
 
+    async def user_ids_for_permission(
+        self, *, organization_id: str, permission_code: str
+    ) -> list[str]:
+        from app.models.enums import MembershipStatus
+        from app.models.membership import OrganizationMembership
+
+        stmt = (
+            select(UserRole.user_id)
+            .join(RolePermission, RolePermission.role_id == UserRole.role_id)
+            .join(Permission, Permission.id == RolePermission.permission_id)
+            .join(
+                OrganizationMembership,
+                OrganizationMembership.user_id == UserRole.user_id,
+            )
+            .where(
+                UserRole.organization_id == organization_id,
+                Permission.code == permission_code,
+                OrganizationMembership.organization_id == organization_id,
+                OrganizationMembership.status == MembershipStatus.ACTIVE,
+            )
+            .distinct()
+            .order_by(UserRole.user_id)
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
+
     async def create(
         self, *, code: str, name: str, description: str | None = None, category: str = "general"
     ) -> Permission:

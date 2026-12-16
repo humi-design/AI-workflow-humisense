@@ -59,6 +59,9 @@ class WorkItem(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
     source_event_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("source_events.id", ondelete="SET NULL"), nullable=True
     )
+    created_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     sender_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
@@ -85,6 +88,10 @@ class WorkItem(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
         String(36), ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True
     )
     original_source_reference: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    resolved_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
 
 
@@ -213,6 +220,27 @@ class Approval(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     executed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     execution_result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     verification_result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+
+
+class InboxComment(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """A comment attached to any unified inbox item."""
+
+    __tablename__ = "inbox_comments"
+    __table_args__ = (
+        Index("ix_inbox_comments_org_item", "organization_id", "item_type", "item_id"),
+        Index("ix_inbox_comments_item_created", "item_type", "item_id", "created_at"),
+    )
+
+    organization_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    item_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    item_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    author_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
 
 
 class TaskComment(Base, UUIDPrimaryKeyMixin, TimestampMixin):

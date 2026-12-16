@@ -13,6 +13,7 @@ from app.api.v1.endpoints import (
     copilot,
     health,
     identity,
+    inbox,
     industrial,
     integrations,
     meta,
@@ -33,6 +34,7 @@ api_router.include_router(health.router)
 api_router.include_router(meta.router)
 api_router.include_router(auth.router)
 api_router.include_router(organizations.router)
+api_router.include_router(inbox.router)
 api_router.include_router(work.router)
 api_router.include_router(people.router)
 api_router.include_router(identity.router)

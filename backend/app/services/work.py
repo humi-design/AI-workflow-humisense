@@ -37,7 +37,7 @@ from app.schemas.work import (
     WorkItemCreate,
     WorkItemUpdate,
 )
-from app.services.operations import AuditService
+from app.services.operations import AuditService, NotificationService
 from app.services.validation import (
     require_ai_execution,
     require_employee,
@@ -113,8 +113,15 @@ class WorkItemService:
         self.session = session
         self.repo = WorkItemRepository(session)
         self.event_repo = SourceEventRepository(session)
+        self.notifications = NotificationService(session)
 
-    async def create(self, *, organization_id: str, payload: WorkItemCreate) -> WorkItem:
+    async def create(
+        self,
+        *,
+        organization_id: str,
+        payload: WorkItemCreate,
+        created_by_user_id: str | None = None,
+    ) -> WorkItem:
         existing = await self.repo.get_by_source(
             organization_id=organization_id,
             source=payload.source,
@@ -139,7 +146,19 @@ class WorkItemService:
         )
         await require_task(self.session, organization_id=organization_id, task_id=payload.task_id)
         values = payload.model_dump()
-        return await self.repo.add(WorkItem(organization_id=organization_id, **values))
+        created = await self.repo.add(
+            WorkItem(
+                organization_id=organization_id,
+                created_by_user_id=created_by_user_id,
+                **values,
+            )
+        )
+        await self.notifications.notify_work_item_created(
+            organization_id=organization_id,
+            work_item=created,
+            source_label=payload.source.replace("_", " ").title(),
+        )
+        return created
 
     async def create_from_event(
         self,
@@ -178,6 +197,11 @@ class WorkItemService:
         )
         created = await self.repo.add(work_item)
         await self.event_repo.mark_processed(event)
+        await self.notifications.notify_work_item_created(
+            organization_id=organization_id,
+            work_item=created,
+            source_label=event.source.replace("_", " ").title(),
+        )
         return created
 
     async def get_or_404(self, *, organization_id: str, work_item_id: str) -> WorkItem:
@@ -233,6 +257,7 @@ class TaskService:
         self.repo = TaskRepository(session)
         self.comments = TaskCommentRepository(session)
         self.audit = AuditService(session)
+        self.notifications = NotificationService(session)
 
     async def create(
         self, *, organization_id: str, payload: TaskCreate, created_by_user_id: str
@@ -267,6 +292,15 @@ class TaskService:
             if work_item.status == WorkItemStatus.NEW:
                 work_item.status = WorkItemStatus.TRIAGED
             await self.session.flush()
+        if task.assigned_employee_id is not None:
+            await self.notifications.notify_assignment(
+                organization_id=organization_id,
+                item_type="work_item" if work_item is not None else "task",
+                item_id=work_item.id if work_item is not None else task.id,
+                title=task.title,
+                assigned_employee_id=task.assigned_employee_id,
+                actor_user_id=created_by_user_id,
+            )
         return task
 
     async def get_or_404(self, *, organization_id: str, task_id: str) -> Task:
@@ -367,6 +401,7 @@ class AIExecutionService:
         self.session = session
         self.repo = AIExecutionRepository(session)
         self.task_service = TaskService(session)
+        self.notifications = NotificationService(session)
 
     async def start(
         self, *, organization_id: str, task_id: str, payload: AIExecutionCreate
@@ -435,6 +470,13 @@ class AIExecutionService:
             AIExecutionStatus.CANCELLED: TaskStatus.CANCELLED,
         }[payload.status]
         await self.task_service._transition(task, target)
+        await self.notifications.notify_ai_result(
+            organization_id=organization_id,
+            execution=execution,
+            task_title=task.title,
+            task_assigned_employee_id=task.assigned_employee_id,
+            task_created_by_user_id=task.created_by_user_id,
+        )
         await self.session.refresh(execution)
         return execution
 
@@ -449,6 +491,7 @@ class ApprovalService:
         self.repo = ApprovalRepository(session)
         self.task_service = TaskService(session)
         self.audit = AuditService(session)
+        self.notifications = NotificationService(session)
 
     async def create(
         self,
@@ -494,6 +537,12 @@ class ApprovalService:
             entity_id=approval.id,
             actor_user_id=requested_by_user_id,
             after={"status": approval.status.value},
+        )
+        await self.notifications.notify_approval_requested(
+            organization_id=organization_id,
+            approval=approval,
+            task_title=task.title,
+            requested_by_user_id=requested_by_user_id,
         )
         return approval
 
@@ -575,6 +624,9 @@ class ApprovalService:
             entity_id=approval.id,
             actor_user_id=decided_by_user_id,
             after={"status": approval.status.value},
+        )
+        await self.notifications.notify_approval_decision(
+            organization_id=organization_id, approval=approval, task_title=task.title
         )
         await self.session.refresh(approval)
         return approval

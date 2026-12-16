@@ -137,6 +137,16 @@ The `/metrics` endpoint is outside the API prefix and is disabled in production 
 | `GET /api/v1/health/live` | Liveness probe | `health` |
 | `GET /api/v1/health/operations` | Operational health | `health` |
 | `GET /api/v1/health/ready` | Readiness probe | `health` |
+| `GET /api/v1/inbox/items` | List the unified inbox queue | `work` |
+| `POST /api/v1/inbox/items` | Create a manual work item from the inbox | `work` |
+| `GET /api/v1/inbox/items/{item_type}/{item_id}` | Read an inbox item with AI work, approvals, comments and audit | `work` |
+| `PATCH /api/v1/inbox/items/{item_type}/{item_id}/assignment` | Assign or reassign an inbox item | `work` |
+| `PATCH /api/v1/inbox/items/{item_type}/{item_id}/priority` | Change an inbox item priority | `work` |
+| `PATCH /api/v1/inbox/items/{item_type}/{item_id}/status` | Transition an inbox item status | `work` |
+| `POST /api/v1/inbox/items/{item_type}/{item_id}/resolve` | Resolve an inbox item | `work` |
+| `POST /api/v1/inbox/items/{item_type}/{item_id}/reopen` | Reopen an inbox item | `work` |
+| `POST /api/v1/inbox/items/{item_type}/{item_id}/comments` | Add a comment to an inbox item | `work` |
+| `GET /api/v1/inbox/poll` | Read inbox revision and category counts | `work` |
 | `GET /api/v1/industrial-tags` | List industrial tags | `industrial` |
 | `POST /api/v1/industrial-tags` | Create an industrial tag | `industrial` |
 | `GET /api/v1/industrial-tags/{tag_id}/aggregate` | Aggregate readings into fixed time buckets | `industrial` |

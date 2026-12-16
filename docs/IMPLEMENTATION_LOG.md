@@ -455,3 +455,40 @@ requires a different user with `approval.decide`; editing cancels the old
 approval. External email/Teams delivery remains unsupported until a connector is
 approved. Added knowledge ingestion with PDF/DOCX extraction, Gemini support,
 migration `f3c4d5e6a7b8`, permissions, CLI sync, API and `/copilot` UI.
+
+## Layer 08 — Unified Inbox (2026-12-16)
+
+Implemented a tenant-scoped inbox read model over existing work. `WorkItem`,
+linked `Task`, standalone `Task`, `Anomaly`, unlinked `Document` and
+`CopilotInvestigation` records are mapped into one queue without copying data
+into an inbox table. Categories cover needs-attention, my tasks, AI working,
+AI partial, AI completed, awaiting approval, waiting on others, industrial
+alerts and completed.
+
+Added `GET /api/v1/inbox/items`, `/inbox/poll`, item detail, assignment,
+priority, status, resolve, reopen and comment routes with `work.read`/
+`work.write` permissions. Mutations resolve the owning entity inside the tenant
+and write audit events. Approval decisions stay on the existing approval route
+with the separation-of-duties check.
+
+Added notifications for high-priority unassigned work, assignment, approval
+requests/decisions, AI results and overdue work, plus the `inbox-overdue` cron
+task. Migration `a8b9c0d1e2f3` adds work-item resolution/creator columns,
+anomaly assignment/priority and `inbox_comments`.
+
+The frontend `/inbox` page now has category tabs, filters, search, sorting,
+pagination, a two-pane queue/detail view, assignment, priority, status,
+resolve/reopen, comments, approvals, AI work, documents, recommendations,
+source payload and audit trail. The sidebar badge polls the API instead of
+hardcoding a count, and notifications deep-link to the selected item.
+
+### Verification
+
+```text
+Backend: 176 passed, 1 Starlette httpx deprecation warning
+Frontend: 40 passed in 11 files
+Playwright: 3 passed
+Frontend lint/typecheck/build: passed
+Ruff check/format: passed
+Alembic head: a8b9c0d1e2f3; downgrade/upgrade round trip passed
+```

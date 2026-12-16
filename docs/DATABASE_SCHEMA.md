@@ -1,13 +1,13 @@
 # Database schema
 
-Generated from SQLAlchemy metadata on 2026-12-07. The source of truth is `backend/app/models` and Alembic migrations.
+Generated from SQLAlchemy metadata on 2026-12-16. The source of truth is `backend/app/models` and Alembic migrations.
 
-Tables: **45 business tables** plus `alembic_version` managed by Alembic (46 total).
+Tables: **84 business tables** plus `alembic_version` managed by Alembic.
 
 | Table | Primary key | Tenant column | Important columns |
 |---|---|---|---|
 | `ai_executions` | `id` | `organization_id` | `task_id`, `provider`, `model`, `execution_type`, `status`, `attempt`, `input_summary`, `output_summary` |
-| `anomalies` | `id` | `organization_id` | `tag_id`, `machine_id`, `sensor_reading_id`, `anomaly_type`, `severity`, `score`, `detected_at`, `status` |
+| `anomalies` | `id` | `organization_id` | `tag_id`, `machine_id`, `sensor_reading_id`, `assigned_employee_id`, `anomaly_type`, `severity`, `priority`, `score`, `detected_at`, `status` |
 | `approvals` | `id` | `organization_id` | `task_id`, `ai_execution_id`, `requested_by_user_id`, `decided_by_user_id`, `proposed_action`, `target_type`, `target_id`, `change_summary` |
 | `audit_events` | `id` | `organization_id` | `actor_user_id`, `actor_type`, `action`, `entity_type`, `entity_id`, `before`, `after`, `ip_address` |
 | `auth_sessions` | `id` | `organization_id` | `user_id`, `family_id`, `refresh_token_hash`, `status`, `expires_at`, `last_used_at`, `revoked_at`, `revoked_reason` |
@@ -18,6 +18,7 @@ Tables: **45 business tables** plus `alembic_version` managed by Alembic (46 tot
 | `connectors` | `id` | `organization_id` | `name`, `connector_type`, `status`, `description`, `config`, `credentials_ref`, `credentials_encrypted`, `webhook_key` |
 | `conversations` | `id` | `organization_id` | `created_by_user_id`, `employee_id`, `task_id`, `title`, `channel`, `status`, `last_message_at`, `metadata_json` |
 | `departments` | `id` | `organization_id` | `name`, `code`, `description`, `parent_department_id`, `is_active` |
+| `inbox_comments` | `id` | `organization_id` | `item_type`, `item_id`, `author_user_id`, `body`, `metadata_json` |
 | `documents` | `id` | `organization_id` | `work_item_id`, `task_id`, `title`, `document_type`, `source`, `source_record_id`, `mime_type`, `storage_key` |
 | `email_delivery_logs` | `id` | `—` | `outbox_id`, `attempt`, `status`, `provider`, `error`, `provider_message_id` |
 | `email_outbox` | `id` | `organization_id` | `user_id`, `recipient_email`, `template`, `subject`, `context_encrypted`, `idempotency_key`, `status`, `attempts` |
@@ -56,7 +57,7 @@ Tables: **45 business tables** plus `alembic_version` managed by Alembic (46 tot
 | `users` | `id` | `organization_id` | `email`, `hashed_password`, `full_name`, `is_active`, `is_superuser`, `email_verified_at`, `last_login_at`, `last_login_ip` |
 | `webauthn_challenges` | `id` | `organization_id` | `user_id`, `challenge`, `purpose`, `expires_at`, `consumed_at` |
 | `webauthn_credentials` | `id` | `—` | `user_id`, `credential_id`, `public_key`, `sign_count`, `transports`, `name`, `aaguid`, `last_used_at` |
-| `work_items` | `id` | `organization_id` | `source`, `source_record_id`, `source_event_id`, `title`, `description`, `sender_name`, `sender_email`, `sender_external_id` |
+| `work_items` | `id` | `organization_id` | `source`, `source_record_id`, `source_event_id`, `created_by_user_id`, `title`, `description`, `sender_name`, `sender_email`, `assigned_employee_id`, `priority`, `status`, `due_at`, `task_id`, `resolved_at`, `resolved_by_user_id` |
 
 ## Layer 06 ML intelligence tables
 

@@ -76,3 +76,23 @@ class NotificationRepository(BaseRepository[Notification]):
             .offset(offset)
         )
         return list((await self._session.execute(stmt)).scalars().all())
+
+    async def list_for_entity(
+        self,
+        *,
+        organization_id: str,
+        entity_type: str,
+        entity_id: str,
+        limit: int = 100,
+    ) -> list[Notification]:
+        stmt = (
+            select(Notification)
+            .where(
+                self._tenant_clause(organization_id),
+                Notification.entity_type == entity_type,
+                Notification.entity_id == entity_id,
+            )
+            .order_by(Notification.created_at.desc())
+            .limit(limit)
+        )
+        return list((await self._session.execute(stmt)).scalars().all())

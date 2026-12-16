@@ -69,12 +69,104 @@ describe("Humisense application shell", () => {
     window.sessionStorage.clear();
     window.localStorage.clear();
     let createdWorkItem: Record<string, unknown> | null = null;
+    let createdInboxItem: Record<string, unknown> | null = null;
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
         const url = String(input);
         if (url.includes("/auth/refresh")) {
           return jsonResponse(authBundle);
+        }
+        if (url.endsWith("/inbox/items") && init?.method === "POST") {
+          const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+          createdWorkItem = {
+            id: "work-test",
+            organization_id: "org-test",
+            source: "manual",
+            source_record_id: "manual-test",
+            title: body.title,
+            description: body.description ?? null,
+            priority: body.priority,
+            status: "new",
+            category: body.category ?? null,
+            assigned_employee_id: null,
+            due_at: null,
+            created_at: "2026-01-01T00:00:00Z",
+          };
+          createdInboxItem = {
+            id: "work_item:work-test",
+            item_type: "work_item",
+            item_id: "work-test",
+            categories: ["all", "needs_attention"],
+            primary_category: "needs_attention",
+            title: body.title,
+            source: body.source ?? "manual",
+            source_label: "Manual",
+            sender: null,
+            sender_email: null,
+            received_at: "2026-01-01T00:00:00Z",
+            context: body.description ?? null,
+            priority: body.priority ?? "normal",
+            assigned_employee_id: null,
+            assigned_employee_name: null,
+            status: "new",
+            ai_status: null,
+            due_at: null,
+            next_recommended_action: "Assign an owner so the work can move forward.",
+            original_source_reference: null,
+            work_item_id: "work-test",
+            task_id: null,
+            approval_id: null,
+            approval_status: null,
+            latest_ai_execution_id: null,
+            latest_ai_execution_status: null,
+            investigation_id: null,
+            document_id: null,
+            anomaly_id: null,
+            synthetic: false,
+            is_overdue: false,
+            updated_at: "2026-01-01T00:00:00Z",
+            metadata_json: {},
+          };
+          return jsonResponse(createdInboxItem, 201);
+        }
+        if (url.includes("/inbox/items/work_item/") && init?.method !== "POST") {
+          return jsonResponse({
+            item: createdInboxItem,
+            allowed_statuses: ["new", "triaged", "in_progress", "completed"],
+            comments: [],
+            ai_executions: [],
+            approvals: [],
+            documents: [],
+            recommendations: [],
+            audit_events: [],
+            source_event: null,
+            anomaly: null,
+            investigation: null,
+          });
+        }
+        if (url.includes("/inbox/items")) {
+          const items = createdInboxItem ? [createdInboxItem] : [];
+          return jsonResponse({
+            items,
+            total: items.length,
+            limit: 25,
+            offset: 0,
+            counts: { all: items.length, needs_attention: items.length },
+            revision: items.length ? "test-revision" : "empty",
+            generated_at: "2026-01-01T00:00:00Z",
+          });
+        }
+        if (url.includes("/inbox/poll")) {
+          return jsonResponse({
+            revision: createdInboxItem ? "test-revision" : "empty",
+            counts: { all: createdInboxItem ? 1 : 0, needs_attention: createdInboxItem ? 1 : 0 },
+            latest_updated_at: null,
+            generated_at: "2026-01-01T00:00:00Z",
+          });
+        }
+        if (url.endsWith("/employees") || url.includes("/employees?")) {
+          return jsonResponse([]);
         }
         if (url.endsWith("/work-items") && init?.method === "POST") {
           const body = JSON.parse(String(init.body)) as Record<string, unknown>;

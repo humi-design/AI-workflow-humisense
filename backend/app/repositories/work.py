@@ -11,7 +11,14 @@ from app.models.enums import (
     WorkItemPriority,
     WorkItemStatus,
 )
-from app.models.work import AIExecution, Approval, Task, TaskComment, WorkItem
+from app.models.work import (
+    AIExecution,
+    Approval,
+    InboxComment,
+    Task,
+    TaskComment,
+    WorkItem,
+)
 from app.repositories.base import BaseRepository
 
 
@@ -25,6 +32,13 @@ class WorkItemRepository(BaseRepository[WorkItem]):
             *self._scoped_where(organization_id),
             WorkItem.source == source,
             WorkItem.source_record_id == source_record_id,
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
+    async def get_by_task_id(self, *, organization_id: str, task_id: str) -> WorkItem | None:
+        stmt = select(WorkItem).where(
+            *self._scoped_where(organization_id),
+            WorkItem.task_id == task_id,
         )
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
@@ -75,6 +89,22 @@ class TaskRepository(BaseRepository[Task]):
         stmt = (
             select(Task)
             .where(*conditions)
+            .order_by(Task.created_at.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def list_standalone(
+        self, *, organization_id: str, limit: int = 500, offset: int = 0
+    ) -> list[Task]:
+        stmt = (
+            select(Task)
+            .outerjoin(WorkItem, WorkItem.task_id == Task.id)
+            .where(
+                *self._scoped_where(organization_id),
+                WorkItem.id.is_(None),
+            )
             .order_by(Task.created_at.desc())
             .limit(limit)
             .offset(offset)
@@ -186,5 +216,23 @@ class TaskCommentRepository(BaseRepository[TaskComment]):
                 TaskComment.task_id == task_id,
             )
             .order_by(TaskComment.created_at.asc())
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
+
+
+class InboxCommentRepository(BaseRepository[InboxComment]):
+    model = InboxComment
+
+    async def list_for_item(
+        self, *, organization_id: str, item_type: str, item_id: str
+    ) -> list[InboxComment]:
+        stmt = (
+            select(InboxComment)
+            .where(
+                *self._scoped_where(organization_id),
+                InboxComment.item_type == item_type,
+                InboxComment.item_id == item_id,
+            )
+            .order_by(InboxComment.created_at.asc())
         )
         return list((await self._session.execute(stmt)).scalars().all())

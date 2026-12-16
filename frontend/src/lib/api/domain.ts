@@ -232,19 +232,27 @@ export function mapAnomaly(item: ApiAnomaly): Alert {
 }
 
 export function mapNotification(item: ApiNotification): Notification {
+  const href =
+    item.entity_type === "inbox_item" && item.entity_id
+      ? `/inbox?item=${encodeURIComponent(item.entity_id)}`
+      : item.entity_type === "approval"
+        ? "/inbox"
+        : "/";
   return {
     id: item.id,
     title: item.title,
     detail: item.body ?? "Open the workspace to review this update.",
     time: formatRelative(item.created_at),
     unread: item.status === "unread",
-    href: item.entity_type === "approval" ? "/inbox" : "/",
+    href,
     kind:
       item.notification_type.includes("approval")
         ? "approval"
-        : item.notification_type.includes("alert")
+        : item.notification_type.includes("overdue") || item.notification_type.includes("failed")
           ? "alert"
-          : "system",
+          : item.notification_type.includes("alert")
+            ? "alert"
+            : "system",
   };
 }
 

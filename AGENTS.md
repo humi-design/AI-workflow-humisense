@@ -289,3 +289,37 @@ cd frontend && npm run build
   Use typed clients and empty/error states; do not add demo fallbacks.
 - Migration `f3c4d5e6a7b8`; focused tests in `tests/test_copilot.py`; docs in
   `docs/LAYER_07_INDUSTRIAL_COPILOT.md`.
+
+## Layer 08 Unified Inbox
+
+- Migration head is `a8b9c0d1e2f3`. It adds `work_items.created_by_user_id`,
+  `resolved_at`, `resolved_by_user_id`, `anomalies.assigned_employee_id`,
+  `anomalies.priority` and `inbox_comments`. Downgrade drops the new table and
+  columns directly; do not add explicit index drops for FK-backed indexes.
+- The inbox is a read model, not a second work store. It aggregates `WorkItem`
+  (with its linked `Task`), standalone `Task`, `Anomaly`, unlinked `Document`
+  and `CopilotInvestigation`. Never copy those records into an inbox table.
+- Routes live in `api/v1/endpoints/inbox.py`; service in
+  `services/inbox.py`; schemas in `schemas/inbox.py`; repositories in
+  `repositories/{work,collaboration,operations,people,identity}.py`.
+- Read routes require `work.read`; writes require `work.write`. Approval
+  decisions stay on `/approvals/{id}/decision` with `approval.decide` and the
+  existing separation-of-duties check. Anomaly cards also require
+  `industrial.read`; investigation cards require `copilot.read` or
+  `copilot.manage`, and non-managers see only their own investigations.
+- Every inbox mutation resolves the owning entity inside the tenant, writes an
+  audit event and never trusts a tenant header. Cross-tenant IDs return `404`.
+- `my_tasks` resolves the authenticated user's employee record. `needs_attention`
+  covers high/urgent priority, overdue items, blocked/failed/employee-required
+  work, pending approvals and unassigned new work.
+- Comments on a linked task use `task_comments`; other items use
+  `inbox_comments`. Detail merges both streams.
+- Notifications use `entity_type="inbox_item"` and
+  `entity_id="{item_type}:{item_id}"`. Dedupe keys prevent repeated overdue and
+  creation notifications. Cron task `inbox-overdue` is notification-only.
+- Frontend: `pages/inbox.tsx`, `lib/api/inbox.ts`,
+  `lib/hooks/use-inbox.ts`. The sidebar badge polls `/inbox/poll`; do not
+  hardcode counts. Notification links deep-link to
+  `/inbox?item={item_type}:{item_id}`.
+- Tests: `backend/tests/test_inbox.py`, `frontend/src/lib/api/inbox.test.ts`
+  and the App shell test. Docs: `docs/LAYER_08_UNIFIED_INBOX.md`.

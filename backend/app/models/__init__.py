@@ -88,7 +88,7 @@ from app.models.security import (
     WebAuthnCredential,
 )
 from app.models.user import User
-from app.models.work import AIExecution, Approval, Task, TaskComment, WorkItem
+from app.models.work import AIExecution, Approval, InboxComment, Task, TaskComment, WorkItem
 
 __all__ = [
     "AIExecution",
@@ -125,6 +125,7 @@ __all__ = [
     "EmailVerificationToken",
     "Employee",
     "IndustrialTag",
+    "InboxComment",
     "KnowledgeRecord",
     "LLMProviderConfig",
     "LLMUsageEvent",
