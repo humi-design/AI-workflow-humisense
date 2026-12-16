@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import Settings
 from app.core.errors import ConflictError, NotFoundError
 from app.database.base import Base
 from app.models.enums import (
@@ -436,9 +437,10 @@ async def test_industrial_telemetry_and_anomaly_flow(
 
 async def test_source_event_ingestion_is_idempotent_and_creates_work_item(
     db_session: AsyncSession,
+    settings: Settings,
 ) -> None:
     org = await _org(db_session, "nu")
-    service = IntegrationService(db_session)
+    service = IntegrationService(db_session, settings=settings)
     connector = await service.create_connector(
         organization_id=org.id,
         payload=ConnectorCreate(name="Email intake", connector_type=ConnectorType.EMAIL),

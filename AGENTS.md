@@ -92,6 +92,13 @@ cd frontend && npm run build
   frontend demo fallback.
 - Services validate referenced foreign keys against the caller's organization
   before writing. Keep that check when adding new relations.
+- Pass injected `Settings` into every service that accepts it
+  (`DocumentService`, `IntegrationService`, `ConnectorService`, ingestion and
+  Canary services). They fall back to `get_settings()`, which needs the
+  environment and otherwise makes routes return 500 in local test runs.
+- The TruffleHog job compares an explicit base and head. On `push` it must use
+  `github.event.before` / `github.event.after`; using the default branch as the
+  base on `main` makes the two identical and the action fails.
 - Auth endpoints are public only for register/login/refresh/invitation accept/
   password reset/email verification. Never add fake auth or trust a client
   tenant/role header; use `PrincipalDep` and permissions.

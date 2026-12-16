@@ -178,9 +178,12 @@ async def upload_document_version(
     summary="List document versions",
 )
 async def list_document_versions(
-    document_id: str, principal: PrincipalDep, session: DbSessionDep
+    document_id: str,
+    principal: PrincipalDep,
+    session: DbSessionDep,
+    settings: SettingsDep,
 ) -> list[DocumentVersionRead]:
-    document = await DocumentService(session).get_or_404(
+    document = await DocumentService(session, settings=settings).get_or_404(
         organization_id=principal.organization_id, document_id=document_id
     )
     return [
@@ -218,8 +221,9 @@ async def update_document(
     payload: DocumentUpdate,
     principal: PrincipalDep,
     session: DbSessionDep,
+    settings: SettingsDep,
 ) -> DocumentRead:
-    document = await DocumentService(session).update(
+    document = await DocumentService(session, settings=settings).update(
         organization_id=principal.organization_id,
         document_id=document_id,
         payload=payload,
@@ -233,9 +237,12 @@ async def update_document(
     summary="Archive a document",
 )
 async def delete_document(
-    document_id: str, principal: PrincipalDep, session: DbSessionDep
+    document_id: str,
+    principal: PrincipalDep,
+    session: DbSessionDep,
+    settings: SettingsDep,
 ) -> Response:
-    await DocumentService(session).delete(
+    await DocumentService(session, settings=settings).delete(
         organization_id=principal.organization_id, document_id=document_id
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -248,9 +255,12 @@ async def delete_document(
     summary="Register a document",
 )
 async def create_document(
-    payload: DocumentCreate, principal: PrincipalDep, session: DbSessionDep
+    payload: DocumentCreate,
+    principal: PrincipalDep,
+    session: DbSessionDep,
+    settings: SettingsDep,
 ) -> DocumentRead:
-    document = await DocumentService(session).create(
+    document = await DocumentService(session, settings=settings).create(
         organization_id=principal.organization_id, payload=payload
     )
     return DocumentRead.model_validate(document)
@@ -260,13 +270,14 @@ async def create_document(
 async def list_documents(
     principal: PrincipalDep,
     session: DbSessionDep,
+    settings: SettingsDep,
     q: str | None = Query(default=None, max_length=200),
     document_type: str | None = Query(default=None, max_length=80),
     status_filter: str | None = Query(default=None, alias="status", max_length=40),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> list[DocumentRead]:
-    documents = await DocumentService(session).list(
+    documents = await DocumentService(session, settings=settings).list(
         organization_id=principal.organization_id,
         query=q,
         document_type=document_type,
@@ -279,9 +290,12 @@ async def list_documents(
 
 @router.get("/documents/{document_id}", response_model=DocumentRead, summary="Get a document")
 async def get_document(
-    document_id: str, principal: PrincipalDep, session: DbSessionDep
+    document_id: str,
+    principal: PrincipalDep,
+    session: DbSessionDep,
+    settings: SettingsDep,
 ) -> DocumentRead:
-    document = await DocumentService(session).get_or_404(
+    document = await DocumentService(session, settings=settings).get_or_404(
         organization_id=principal.organization_id, document_id=document_id
     )
     return DocumentRead.model_validate(document)
