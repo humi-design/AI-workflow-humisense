@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import BACKEND_ROOT, Settings
 from app.core.errors import BadRequestError, NotFoundError
-from app.models.collaboration import Document
+from app.models.collaboration import Conversation, Document, Message
 from app.models.ingestion import ConnectorDelivery, ConnectorRun
 from app.models.integration import SourceEvent
 from app.models.operations import AuditEvent
@@ -35,6 +35,8 @@ DATA_CLASSES = {
     "application_logs": "Process logs are rotated by the hosting layer, not the database.",
     "synchronization_history": "Connector run history.",
     "llm_usage": "LLM request and token usage records.",
+    "companion_conversations": "Private AI Companion conversations and their messages.",
+    "memory_records": "Organizational memory records, chunks, versions and feedback.",
 }
 _PROTECTED = {"audit_events"}
 _MINIMUM_DAYS = {"audit_events": 365}
@@ -266,6 +268,33 @@ class RetentionService:
                     shutil.rmtree(directory, ignore_errors=True)
                 await self.session.delete(document)
             return len(documents), {**details, "deleted_count": len(documents)}
+        if data_class == "companion_conversations":
+            stmt = (
+                select(Conversation.id)
+                .where(
+                    Conversation.organization_id == organization_id,
+                    Conversation.metadata_json["surface"].as_string() == "companion",
+                    Conversation.updated_at < cutoff,
+                )
+                .limit(limit)
+            )
+            ids = [row[0] for row in (await self.session.execute(stmt)).all()]
+            details["record_type"] = "companion_conversations"
+            if dry_run or not ids:
+                return len(ids), {**details, "candidate_count": len(ids)}
+            await self.session.execute(
+                delete(Message).where(
+                    Message.organization_id == organization_id,
+                    Message.conversation_id.in_(ids),
+                )
+            )
+            await self.session.execute(
+                delete(Conversation).where(
+                    Conversation.organization_id == organization_id,
+                    Conversation.id.in_(ids),
+                )
+            )
+            return len(ids), {**details, "deleted_count": len(ids)}
         if data_class == "agent_execution_logs":
             stmt = (
                 select(AgentRun.id)
@@ -314,5 +343,27 @@ class RetentionService:
             if dry_run or not ids:
                 return len(ids), {**details, "candidate_count": len(ids)}
             await self.session.execute(delete(LLMUsageEvent).where(LLMUsageEvent.id.in_(ids)))
+            return len(ids), {**details, "deleted_count": len(ids)}
+        if data_class == "memory_records":
+            from app.models.memory import MemoryRecord
+
+            stmt = (
+                select(MemoryRecord.id)
+                .where(
+                    MemoryRecord.organization_id == organization_id,
+                    MemoryRecord.created_at < cutoff,
+                )
+                .limit(limit)
+            )
+            ids = [row[0] for row in (await self.session.execute(stmt)).all()]
+            details["record_type"] = "memory_records"
+            if dry_run or not ids:
+                return len(ids), {**details, "candidate_count": len(ids)}
+            await self.session.execute(
+                delete(MemoryRecord).where(
+                    MemoryRecord.organization_id == organization_id,
+                    MemoryRecord.id.in_(ids),
+                )
+            )
             return len(ids), {**details, "deleted_count": len(ids)}
         raise BadRequestError("This data class does not have a database retention handler.")

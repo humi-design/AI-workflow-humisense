@@ -1,6 +1,6 @@
 # Known limitations
 
-Last reviewed: 2026-12-07
+Last reviewed: 2026-12-16
 
 ## P0 — must resolve before production use
 
@@ -28,6 +28,8 @@ Last reviewed: 2026-12-07
 
 ## P2 — hardening and operations
 
+- `/metrics` is unavailable in production until `METRICS_TOKEN` is set. Set a
+  token for the scraper or keep the endpoint on an internal listener.
 - No log shipping or alerting integration.
 - No automated dependency update bot.
 - No synthetic monitoring for connector or scheduled-job health.

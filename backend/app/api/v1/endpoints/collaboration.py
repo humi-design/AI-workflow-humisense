@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 
 from app.api.deps import DbSessionDep, PrincipalDep, SettingsDep
 from app.core.errors import PayloadTooLargeError
+from app.core.logging import get_request_id
 from app.schemas.collaboration import (
     ConversationCreate,
     ConversationRead,
@@ -25,6 +26,7 @@ from app.services.collaboration import (
     DocumentService,
     KnowledgeService,
 )
+from app.services.operations import AuditService
 
 router = APIRouter(tags=["collaboration"])
 
@@ -208,6 +210,18 @@ async def download_document(
         organization_id=principal.organization_id, document_id=document_id
     )
     path, media_type, filename = service.resolve_download(document, version=version)
+    await AuditService(session).record(
+        organization_id=principal.organization_id,
+        action="document.downloaded",
+        entity_type="document",
+        entity_id=document.id,
+        actor_user_id=principal.user_id,
+        after={
+            "version": version or (document.metadata_json or {}).get("version", 1),
+            "filename": filename,
+        },
+        request_id=get_request_id(),
+    )
     return FileResponse(path, media_type=media_type, filename=filename)
 
 

@@ -60,7 +60,9 @@ async def require_user(
 ) -> User | None:
     if user_id is None:
         return None
-    user = await UserRepository(session).get(organization_id=organization_id, entity_id=user_id)
+    user = await UserRepository(session).get_for_member(
+        organization_id=organization_id, user_id=user_id
+    )
     if user is None:
         raise NotFoundError("The referenced user was not found.")
     return user

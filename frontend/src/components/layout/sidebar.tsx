@@ -3,6 +3,7 @@ import { NavLink } from "react-router-dom";
 
 import { StatusIndicator } from "@/components/shell/status-indicator";
 import { getAccessToken } from "@/lib/api/session";
+import { useInboxPoll } from "@/lib/hooks/use-inbox";
 import { NAV_SECTIONS } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
@@ -29,6 +30,9 @@ export function Brand({ compact = false }: { compact?: boolean }) {
 
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const live = Boolean(getAccessToken());
+  const inboxPoll = useInboxPoll();
+  const inboxCount =
+    inboxPoll.data?.counts.needs_attention ?? inboxPoll.data?.counts.all ?? 0;
   return (
     <>
       <div className="flex items-center justify-between">
@@ -82,9 +86,9 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                         aria-hidden="true"
                       />
                       <span className="flex-1">{item.label}</span>
-                      {item.to === "/inbox" ? (
+                      {item.to === "/inbox" && inboxCount > 0 ? (
                         <span className="rounded-sm border border-sidebar-border px-1.5 py-0.5 font-mono text-[9px] text-sidebar-foreground/55">
-                          18
+                          {inboxCount > 99 ? "99+" : inboxCount}
                         </span>
                       ) : null}
                     </>

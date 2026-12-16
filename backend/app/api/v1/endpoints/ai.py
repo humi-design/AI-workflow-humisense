@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query, status
 
 from app.api.deps import DbSessionDep, SettingsDep, require_permission
 from app.core.errors import BadRequestError
+from app.core.logging import get_request_id
 from app.core.metrics import METRICS
 from app.llm.base import ChatMessage, ChatRole, LLMRequest
 from app.schemas.ai_platform import (
@@ -15,13 +16,17 @@ from app.schemas.ai_platform import (
     AgentRunRequest,
     LLMCompleteRequest,
     LLMProviderCreate,
+    LLMProviderRotateKey,
     LLMProviderUpdate,
+    LLMRoutingPolicyCreate,
+    LLMRoutingPolicyUpdate,
     WorkflowCreate,
     WorkflowRunRequest,
 )
 from app.security import Principal
 from app.services.agents import AgentService
-from app.services.llm_gateway import LLMGateway, LLMProviderService
+from app.services.llm_gateway import LLMGateway, LLMProviderService, LLMRoutingPolicyService
+from app.services.operations import AuditService
 from app.services.permissions import AI_MANAGE, AI_READ
 from app.services.workflows import WorkflowService
 
@@ -75,6 +80,15 @@ def _workflow_run_read(run: Any) -> dict[str, Any]:
     }
 
 
+@router.get("/ai/models", summary="List configured LLM models and capabilities")
+async def list_llm_models(
+    principal: AIReader, session: DbSessionDep, settings: SettingsDep
+) -> list[dict[str, Any]]:
+    return await LLMProviderService(session, settings=settings).models(
+        organization_id=principal.organization_id
+    )
+
+
 @router.get("/ai/providers", summary="List LLM providers")
 async def list_llm_providers(
     principal: AIReader, session: DbSessionDep, settings: SettingsDep
@@ -102,6 +116,11 @@ async def create_llm_provider(
         input_cost_per_million=payload.input_cost_per_million,
         output_cost_per_million=payload.output_cost_per_million,
         monthly_token_limit=payload.monthly_token_limit,
+        allowed_models=payload.allowed_models,
+        max_output_tokens=payload.max_output_tokens,
+        temperature=payload.temperature,
+        timeout_seconds=payload.timeout_seconds,
+        retry_policy=payload.retry_policy,
         actor_user_id=principal.user_id,
     )
 
@@ -119,6 +138,21 @@ async def update_llm_provider(
         provider_id=provider_id,
         values=payload.model_dump(exclude_unset=True),
         actor_user_id=principal.user_id,
+    )
+
+
+@router.post("/ai/providers/{provider_id}/rotate-key", summary="Rotate an LLM provider API key")
+async def rotate_llm_provider_key(
+    provider_id: str,
+    payload: LLMProviderRotateKey,
+    principal: AIManager,
+    session: DbSessionDep,
+    settings: SettingsDep,
+) -> dict[str, Any]:
+    return await LLMProviderService(session, settings=settings).rotate_key(
+        organization_id=principal.organization_id,
+        provider_id=provider_id,
+        api_key=payload.api_key,
     )
 
 
@@ -150,6 +184,64 @@ async def test_llm_provider(
     )
 
 
+@router.get("/ai/routing-policies", summary="List LLM routing policies")
+async def list_routing_policies(
+    principal: AIReader, session: DbSessionDep, settings: SettingsDep
+) -> list[dict[str, Any]]:
+    return await LLMRoutingPolicyService(session, settings=settings).list(
+        organization_id=principal.organization_id
+    )
+
+
+@router.post(
+    "/ai/routing-policies",
+    status_code=status.HTTP_201_CREATED,
+    summary="Create an LLM routing policy",
+)
+async def create_routing_policy(
+    payload: LLMRoutingPolicyCreate,
+    principal: AIManager,
+    session: DbSessionDep,
+    settings: SettingsDep,
+) -> dict[str, Any]:
+    return await LLMRoutingPolicyService(session, settings=settings).create(
+        organization_id=principal.organization_id,
+        values=payload.model_dump(exclude_unset=True),
+        actor_user_id=principal.user_id,
+    )
+
+
+@router.patch("/ai/routing-policies/{policy_id}", summary="Update an LLM routing policy")
+async def update_routing_policy(
+    policy_id: str,
+    payload: LLMRoutingPolicyUpdate,
+    principal: AIManager,
+    session: DbSessionDep,
+    settings: SettingsDep,
+) -> dict[str, Any]:
+    return await LLMRoutingPolicyService(session, settings=settings).update(
+        organization_id=principal.organization_id,
+        policy_id=policy_id,
+        values=payload.model_dump(exclude_unset=True),
+    )
+
+
+@router.delete(
+    "/ai/routing-policies/{policy_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete an LLM routing policy",
+)
+async def delete_routing_policy(
+    policy_id: str,
+    principal: AIManager,
+    session: DbSessionDep,
+    settings: SettingsDep,
+) -> None:
+    await LLMRoutingPolicyService(session, settings=settings).delete(
+        organization_id=principal.organization_id, policy_id=policy_id
+    )
+
+
 @router.get("/ai/usage", summary="LLM usage summary")
 async def llm_usage(
     principal: AIReader,
@@ -159,6 +251,19 @@ async def llm_usage(
 ) -> list[dict[str, Any]]:
     return await LLMGateway(session, settings=settings).usage_summary(
         organization_id=principal.organization_id, days=days
+    )
+
+
+@router.get("/ai/usage/events", summary="LLM usage event log")
+async def llm_usage_events(
+    principal: AIReader,
+    session: DbSessionDep,
+    settings: SettingsDep,
+    days: int = Query(default=30, ge=1, le=365),
+    limit: int = Query(default=100, ge=1, le=500),
+) -> list[dict[str, Any]]:
+    return await LLMGateway(session, settings=settings).usage_events(
+        organization_id=principal.organization_id, days=days, limit=limit
     )
 
 
@@ -192,15 +297,23 @@ async def complete(
             json_schema=payload.json_schema,
         ),
         operation="api_completion",
+        operation_type=payload.operation_type,
+        user_id=principal.user_id,
     )
-    METRICS.increment(
-        "humisense_llm_requests_total",
-        {"provider": response.provider, "result": "succeeded"},
-    )
-    METRICS.increment(
-        "humisense_llm_tokens_total",
-        {"provider": response.provider, "direction": "total"},
-        response.usage.total_tokens,
+    await AuditService(session).record(
+        organization_id=principal.organization_id,
+        action="ai.completion",
+        entity_type="llm_completion",
+        actor_user_id=principal.user_id,
+        after={
+            "provider": response.provider,
+            "model": response.model,
+            "operation_type": payload.operation_type,
+            "prompt_tokens": response.usage.prompt_tokens,
+            "completion_tokens": response.usage.completion_tokens,
+            "cost_micros": response.cost_micros,
+        },
+        request_id=get_request_id(),
     )
     return {
         "provider": response.provider,
@@ -209,6 +322,10 @@ async def complete(
         "usage": response.usage.model_dump(),
         "cost_micros": response.cost_micros,
         "finish_reason": response.finish_reason,
+        "duration_ms": response.duration_ms,
+        "attempt_count": response.attempt_count,
+        "fallback_from": response.fallback_from,
+        "provider_changed": response.provider_changed,
     }
 
 

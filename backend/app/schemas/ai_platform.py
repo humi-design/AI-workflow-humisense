@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class LLMProviderCreate(BaseModel):
@@ -18,6 +19,11 @@ class LLMProviderCreate(BaseModel):
     input_cost_per_million: float = Field(default=0.0, ge=0)
     output_cost_per_million: float = Field(default=0.0, ge=0)
     monthly_token_limit: int | None = Field(default=None, ge=1)
+    allowed_models: list[str] = Field(default_factory=list, max_length=50)
+    max_output_tokens: int | None = Field(default=None, ge=1, le=32768)
+    temperature: float | None = Field(default=None, ge=0, le=2)
+    timeout_seconds: float | None = Field(default=None, gt=0, le=600)
+    retry_policy: dict[str, int | float] = Field(default_factory=dict)
 
 
 class LLMProviderUpdate(BaseModel):
@@ -29,6 +35,53 @@ class LLMProviderUpdate(BaseModel):
     input_cost_per_million: float | None = Field(default=None, ge=0)
     output_cost_per_million: float | None = Field(default=None, ge=0)
     monthly_token_limit: int | None = Field(default=None, ge=1)
+    allowed_models: list[str] | None = Field(default=None, max_length=50)
+    max_output_tokens: int | None = Field(default=None, ge=1, le=32768)
+    temperature: float | None = Field(default=None, ge=0, le=2)
+    timeout_seconds: float | None = Field(default=None, gt=0, le=600)
+    retry_policy: dict[str, int | float] | None = None
+
+
+class LLMProviderRotateKey(BaseModel):
+    api_key: str = Field(min_length=1, max_length=500)
+
+
+class LLMFallbackTarget(BaseModel):
+    provider: Literal["openai", "anthropic", "groq", "gemini"]
+    model: str | None = Field(default=None, max_length=160)
+
+
+class LLMRoutingPolicyCreate(BaseModel):
+    operation_type: Literal[
+        "general_conversation",
+        "industrial_investigation",
+        "complex_reasoning",
+        "structured_extraction",
+        "task_planning",
+        "summarization",
+        "report_generation",
+    ]
+    provider: Literal["openai", "anthropic", "groq", "gemini"]
+    model: str | None = Field(default=None, max_length=160)
+    fallback_chain: list[LLMFallbackTarget] = Field(default_factory=list, max_length=10)
+    allow_fallback: bool = False
+    sensitive: bool = False
+    enabled: bool = True
+    max_output_tokens: int | None = Field(default=None, ge=1, le=32768)
+    temperature: float | None = Field(default=None, ge=0, le=2)
+    timeout_seconds: float | None = Field(default=None, gt=0, le=600)
+
+
+class LLMRoutingPolicyUpdate(BaseModel):
+    provider: Literal["openai", "anthropic", "groq", "gemini"] | None = None
+    model: str | None = Field(default=None, max_length=160)
+    fallback_chain: list[LLMFallbackTarget] | None = Field(default=None, max_length=10)
+    allow_fallback: bool | None = None
+    sensitive: bool | None = None
+    enabled: bool | None = None
+    max_output_tokens: int | None = Field(default=None, ge=1, le=32768)
+    temperature: float | None = Field(default=None, ge=0, le=2)
+    timeout_seconds: float | None = Field(default=None, gt=0, le=600)
 
 
 class LLMCompleteRequest(BaseModel):
@@ -38,6 +91,36 @@ class LLMCompleteRequest(BaseModel):
     max_tokens: int = Field(default=1024, ge=1, le=32768)
     response_format: Literal["text", "json"] = "text"
     json_schema: dict[str, Any] | None = None
+    operation_type: (
+        Literal[
+            "general_conversation",
+            "industrial_investigation",
+            "complex_reasoning",
+            "structured_extraction",
+            "task_planning",
+            "summarization",
+            "report_generation",
+        ]
+        | None
+    ) = None
+
+    @field_validator("json_schema")
+    @classmethod
+    def _bounded_schema(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is None:
+            return value
+        if len(json.dumps(value, separators=(",", ":"))) > 50_000:
+            raise ValueError("json_schema must be 50,000 characters or fewer")
+        stack: list[tuple[Any, int]] = [(value, 0)]
+        while stack:
+            item, depth = stack.pop()
+            if depth > 12:
+                raise ValueError("json_schema nesting is too deep")
+            if isinstance(item, dict):
+                stack.extend((child, depth + 1) for child in item.values())
+            elif isinstance(item, list):
+                stack.extend((child, depth + 1) for child in item)
+        return value
 
 
 class MLTrainRequest(BaseModel):

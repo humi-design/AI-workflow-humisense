@@ -37,6 +37,7 @@ from app.schemas.connectors import (
 from app.schemas.integration import ConnectorCreate, ConnectorRead, ConnectorUpdate
 from app.services.connectors import ConnectorService
 from app.services.ingestion import ConnectorIngestionService
+from app.services.operations import AuditService
 
 router = APIRouter(tags=["connectors"])
 
@@ -198,9 +199,19 @@ async def test_connector(
     settings: SettingsDep,
     registry: ConnectorRegistryDep,
 ) -> ConnectorTestRead:
-    return await ConnectorService(session, settings=settings, registry=registry).test_connection(
+    result = await ConnectorService(session, settings=settings, registry=registry).test_connection(
         organization_id=principal.organization_id, connector_id=connector_id
     )
+    await AuditService(session).record(
+        organization_id=principal.organization_id,
+        action="connector.tested",
+        entity_type="connector",
+        entity_id=connector_id,
+        actor_user_id=principal.user_id,
+        after={"authenticated": result.authenticated, "healthy": result.healthy},
+        request_id=get_request_id(),
+    )
+    return result
 
 
 @router.post(

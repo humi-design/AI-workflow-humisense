@@ -10,6 +10,7 @@ import uuid
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
+from xml.etree import ElementTree
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -45,6 +46,8 @@ from app.services.validation import (
     require_work_item,
 )
 
+_COMPANION_SURFACE = "companion"
+
 
 class ConversationService:
     def __init__(self, session: AsyncSession) -> None:
@@ -53,8 +56,15 @@ class ConversationService:
         self.messages = MessageRepository(session)
 
     async def create(
-        self, *, organization_id: str, payload: ConversationCreate, created_by_user_id: str
+        self,
+        *,
+        organization_id: str,
+        payload: ConversationCreate,
+        created_by_user_id: str,
+        allow_companion: bool = False,
     ) -> Conversation:
+        if payload.metadata_json.get("surface") == _COMPANION_SURFACE and not allow_companion:
+            raise BadRequestError("Use the companion API to create a companion conversation.")
         await require_user(
             self.session, organization_id=organization_id, user_id=created_by_user_id
         )
@@ -75,15 +85,29 @@ class ConversationService:
     async def list(
         self, *, organization_id: str, limit: int = 50, offset: int = 0
     ) -> list[Conversation]:
-        return await self.repo.list(organization_id=organization_id, limit=limit, offset=offset)
+        return await self.repo.list_non_companion(
+            organization_id=organization_id, limit=limit, offset=offset
+        )
 
-    async def get_or_404(self, *, organization_id: str, conversation_id: str) -> Conversation:
+    async def _get(
+        self,
+        *,
+        organization_id: str,
+        conversation_id: str,
+        allow_companion: bool = False,
+    ) -> Conversation:
         conversation = await self.repo.get(
             organization_id=organization_id, entity_id=conversation_id
         )
         if conversation is None:
             raise NotFoundError("The conversation was not found.")
+        surface = (conversation.metadata_json or {}).get("surface")
+        if surface == _COMPANION_SURFACE and not allow_companion:
+            raise NotFoundError("The conversation was not found.")
         return conversation
+
+    async def get_or_404(self, *, organization_id: str, conversation_id: str) -> Conversation:
+        return await self._get(organization_id=organization_id, conversation_id=conversation_id)
 
     async def add_message(
         self,
@@ -92,9 +116,12 @@ class ConversationService:
         conversation_id: str,
         payload: MessageCreate,
         sender_user_id: str | None,
+        allow_companion: bool = False,
     ) -> Message:
-        conversation = await self.get_or_404(
-            organization_id=organization_id, conversation_id=conversation_id
+        conversation = await self._get(
+            organization_id=organization_id,
+            conversation_id=conversation_id,
+            allow_companion=allow_companion,
         )
         if sender_user_id is not None:
             await require_user(
@@ -120,8 +147,18 @@ class ConversationService:
         await self.session.refresh(conversation)
         return message
 
-    async def list_messages(self, *, organization_id: str, conversation_id: str) -> list[Message]:
-        await self.get_or_404(organization_id=organization_id, conversation_id=conversation_id)
+    async def list_messages(
+        self,
+        *,
+        organization_id: str,
+        conversation_id: str,
+        allow_companion: bool = False,
+    ) -> list[Message]:
+        await self._get(
+            organization_id=organization_id,
+            conversation_id=conversation_id,
+            allow_companion=allow_companion,
+        )
         return await self.messages.list_for_conversation(
             organization_id=organization_id, conversation_id=conversation_id
         )
@@ -200,6 +237,46 @@ def _extract_text(data: bytes, mime: str) -> tuple[str | None, str]:
             text = re.sub(r"\s+", " ", text).strip()
             return text[:200_000] or None, "extracted" if text else "empty"
         except (KeyError, zipfile.BadZipFile, OSError):
+            return None, "failed"
+    if mime == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
+        try:
+            namespace = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                shared: list[str] = []
+                if "xl/sharedStrings.xml" in archive.namelist():
+                    root = ElementTree.fromstring(archive.read("xl/sharedStrings.xml"))
+                    for item in root.findall(f"{namespace}si"):
+                        shared.append(
+                            "".join(node.text or "" for node in item.iter(f"{namespace}t"))
+                        )
+                sheet_names = [
+                    name for name in archive.namelist() if name.startswith("xl/worksheets/sheet")
+                ]
+                lines: list[str] = []
+                for sheet_name in sorted(sheet_names)[:20]:
+                    root = ElementTree.fromstring(archive.read(sheet_name))
+                    for row in root.iter(f"{namespace}row"):
+                        values: list[str] = []
+                        for cell in row.findall(f"{namespace}c"):
+                            kind = cell.get("t")
+                            value_node = cell.find(f"{namespace}v")
+                            inline = cell.find(f"{namespace}is")
+                            value = ""
+                            if kind == "s" and value_node is not None and value_node.text:
+                                index = int(value_node.text)
+                                value = shared[index] if index < len(shared) else ""
+                            elif kind == "inlineStr" and inline is not None:
+                                value = "".join(
+                                    node.text or "" for node in inline.iter(f"{namespace}t")
+                                )
+                            elif value_node is not None and value_node.text:
+                                value = value_node.text
+                            values.append(value)
+                        if any(values):
+                            lines.append("\t".join(values))
+                text = "\n".join(lines).strip()
+            return text[:200_000] or None, "extracted" if text else "empty"
+        except (KeyError, ValueError, zipfile.BadZipFile, OSError, ElementTree.ParseError):
             return None, "failed"
     return None, "not_extracted"
 

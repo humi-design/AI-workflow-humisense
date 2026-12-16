@@ -183,6 +183,7 @@ class Anomaly(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __table_args__ = (
         Index("ix_anomalies_org_status", "organization_id", "status"),
         Index("ix_anomalies_org_detected", "organization_id", "detected_at"),
+        Index("ix_anomalies_org_assignee", "organization_id", "assigned_employee_id"),
     )
 
     organization_id: Mapped[str] = mapped_column(
@@ -197,9 +198,18 @@ class Anomaly(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     sensor_reading_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("sensor_readings.id", ondelete="SET NULL"), nullable=True
     )
+    assigned_employee_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
+    )
     anomaly_type: Mapped[str] = mapped_column(String(80), nullable=False)
     severity: Mapped[AnomalySeverity] = mapped_column(
         enum_type(AnomalySeverity), nullable=False, default=AnomalySeverity.MEDIUM
+    )
+    priority: Mapped[WorkItemPriority] = mapped_column(
+        enum_type(WorkItemPriority),
+        nullable=False,
+        default=WorkItemPriority.NORMAL,
+        server_default=WorkItemPriority.NORMAL.value,
     )
     score: Mapped[float | None] = mapped_column(Float, nullable=True)
     detected_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)

@@ -205,6 +205,8 @@ export function useDecideApproval() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["approvals"] });
       void queryClient.invalidateQueries({ queryKey: ["work-items"] });
+      void queryClient.invalidateQueries({ queryKey: ["inbox"] });
+      void queryClient.invalidateQueries({ queryKey: ["inbox-detail"] });
     },
   });
 }

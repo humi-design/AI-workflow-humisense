@@ -1,13 +1,13 @@
 # Database schema
 
-Generated from SQLAlchemy metadata on 2026-12-07. The source of truth is `backend/app/models` and Alembic migrations.
+Generated from SQLAlchemy metadata on 2026-12-16. The source of truth is `backend/app/models` and Alembic migrations.
 
-Tables: **45 business tables** plus `alembic_version` managed by Alembic (46 total).
+Tables: **84 business tables** plus `alembic_version` managed by Alembic.
 
 | Table | Primary key | Tenant column | Important columns |
 |---|---|---|---|
 | `ai_executions` | `id` | `organization_id` | `task_id`, `provider`, `model`, `execution_type`, `status`, `attempt`, `input_summary`, `output_summary` |
-| `anomalies` | `id` | `organization_id` | `tag_id`, `machine_id`, `sensor_reading_id`, `anomaly_type`, `severity`, `score`, `detected_at`, `status` |
+| `anomalies` | `id` | `organization_id` | `tag_id`, `machine_id`, `sensor_reading_id`, `assigned_employee_id`, `anomaly_type`, `severity`, `priority`, `score`, `detected_at`, `status` |
 | `approvals` | `id` | `organization_id` | `task_id`, `ai_execution_id`, `requested_by_user_id`, `decided_by_user_id`, `proposed_action`, `target_type`, `target_id`, `change_summary` |
 | `audit_events` | `id` | `organization_id` | `actor_user_id`, `actor_type`, `action`, `entity_type`, `entity_id`, `before`, `after`, `ip_address` |
 | `auth_sessions` | `id` | `organization_id` | `user_id`, `family_id`, `refresh_token_hash`, `status`, `expires_at`, `last_used_at`, `revoked_at`, `revoked_reason` |
@@ -18,6 +18,7 @@ Tables: **45 business tables** plus `alembic_version` managed by Alembic (46 tot
 | `connectors` | `id` | `organization_id` | `name`, `connector_type`, `status`, `description`, `config`, `credentials_ref`, `credentials_encrypted`, `webhook_key` |
 | `conversations` | `id` | `organization_id` | `created_by_user_id`, `employee_id`, `task_id`, `title`, `channel`, `status`, `last_message_at`, `metadata_json` |
 | `departments` | `id` | `organization_id` | `name`, `code`, `description`, `parent_department_id`, `is_active` |
+| `inbox_comments` | `id` | `organization_id` | `item_type`, `item_id`, `author_user_id`, `body`, `metadata_json` |
 | `documents` | `id` | `organization_id` | `work_item_id`, `task_id`, `title`, `document_type`, `source`, `source_record_id`, `mime_type`, `storage_key` |
 | `email_delivery_logs` | `id` | `—` | `outbox_id`, `attempt`, `status`, `provider`, `error`, `provider_message_id` |
 | `email_outbox` | `id` | `organization_id` | `user_id`, `recipient_email`, `template`, `subject`, `context_encrypted`, `idempotency_key`, `status`, `attempts` |
@@ -56,7 +57,7 @@ Tables: **45 business tables** plus `alembic_version` managed by Alembic (46 tot
 | `users` | `id` | `organization_id` | `email`, `hashed_password`, `full_name`, `is_active`, `is_superuser`, `email_verified_at`, `last_login_at`, `last_login_ip` |
 | `webauthn_challenges` | `id` | `organization_id` | `user_id`, `challenge`, `purpose`, `expires_at`, `consumed_at` |
 | `webauthn_credentials` | `id` | `—` | `user_id`, `credential_id`, `public_key`, `sign_count`, `transports`, `name`, `aaguid`, `last_used_at` |
-| `work_items` | `id` | `organization_id` | `source`, `source_record_id`, `source_event_id`, `title`, `description`, `sender_name`, `sender_email`, `sender_external_id` |
+| `work_items` | `id` | `organization_id` | `source`, `source_record_id`, `source_event_id`, `created_by_user_id`, `title`, `description`, `sender_name`, `sender_email`, `assigned_employee_id`, `priority`, `status`, `due_at`, `task_id`, `resolved_at`, `resolved_by_user_id` |
 
 ## Layer 06 ML intelligence tables
 
@@ -77,7 +78,51 @@ Tables: **45 business tables** plus `alembic_version` managed by Alembic (46 tot
 
 All tables carry `organization_id`. `ml_models` is unique on
 `(organization_id, name, version)`. The latest migration is
-`e2b3c4d5e6f7`.
+`305df85840d1` (Layer 13 production intelligence).
+
+## Layer 11 LLM gateway storage
+
+`llm_provider_configs` gains model allow-lists, output/temperature/timeout
+defaults, retry policy, key-rotation timestamp, health and circuit-breaker
+state. `llm_usage_events` gains request type, user, duration, attempt count,
+error category and fallback attribution. A new tenant table holds routing:
+
+| Table | Purpose |
+| --- | --- |
+| `llm_routing_policies` | One operation-type policy per organization with primary provider/model, optional fallback chain, sensitivity and fallback opt-in |
+
+The unique key is `(organization_id, operation_type)`. Provider credentials
+remain encrypted and are never returned by a schema.
+
+## Layer 12 organizational memory storage
+
+| Table | Purpose |
+| --- | --- |
+| `memory_records` | Canonical memory, verification state, access scope, content hash, duplicate link and retention |
+| `memory_chunks` | Retrieval chunks with embedding payload, model, section and source reference |
+| `memory_versions` | Immutable snapshots for creates, updates and corrections |
+| `memory_feedback` | Append-only confirm, correct, outdated, incorrect and missing-context feedback |
+| `memory_learning_events` | Outcome and repeated-pattern events linked to records |
+
+`memory_records` is unique on `(organization_id, content_hash)` for duplicate
+detection and on `(organization_id, source, source_id)` for source idempotency.
+Search excludes `duplicate_of_id` rows and expired retention rows.
+
+## Layer 13 production intelligence storage
+
+| Table | Purpose |
+| --- | --- |
+| `production_targets` | Explicit line or machine target for a metric and period |
+| `downtime_events` | Downtime start/end, reason, reliability, source and machine/line scope |
+| `industrial_alerts` | Deduplicated threshold, ML, quality, stale and operational alerts |
+| `industrial_alert_rules` | Enabled threshold, range, change and data-quality rules |
+| `production_reports` | Generated report payload, period, scope, status and evidence metadata |
+
+`industrial_alerts` is unique on `(organization_id, dedupe_key)`.
+`production_reports` and `production_targets` carry optional line and machine
+scope; every service call validates those IDs inside the caller's organization.
+The Layer 13 downgrade drops the tables directly because MySQL refuses to drop
+an index that backs a foreign key.
 
 ## Conventions
 
@@ -87,3 +132,20 @@ All tables carry `organization_id`. `ml_models` is unique on
 - Soft deletion uses `deleted_at` where history must be preserved.
 - Financial values must use `DECIMAL`, never floating point.
 - JSON is reserved for variable payloads, not core relational fields.
+
+
+## Layer 10 AI Companion storage
+
+The companion reuses existing collaboration tables; it adds no migration.
+
+| Table | Companion use |
+| --- | --- |
+| `conversations` | One private thread per user; `metadata_json.surface = "companion"`, `context_refs`, `retention_days` and last context sections |
+| `messages` | User and assistant turns; assistant metadata stores citations, context sections, warnings, provider/model and `used_llm` |
+| `tasks` | Handoff target for `task`, `report` and `approval` requests |
+| `approvals` | Handoff target for approval requests; normal separation-of-duties rules apply |
+| `copilot_investigations` | Handoff target for investigation requests |
+| `agent_runs` | Handoff target for workforce requests |
+
+Retention data class `companion_conversations` deletes only conversations whose
+metadata surface is `companion`, plus their messages.

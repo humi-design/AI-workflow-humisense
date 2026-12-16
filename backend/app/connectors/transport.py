@@ -47,7 +47,10 @@ async def _resolve(host: str, port: int) -> list[str]:
 
 
 def _reject_address(address: str) -> None:
-    ip = ipaddress.ip_address(address)
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError as exc:
+        raise BadRequestError("The destination resolved to an invalid address.") from exc
     if ip == ipaddress.ip_address("169.254.169.254"):
         raise BadRequestError("Cloud metadata endpoints are not allowed.")
     if (

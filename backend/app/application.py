@@ -19,6 +19,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.v1.router import api_router
 from app.connectors.bootstrap import build_connector_registry
+from app.core.body_limit import RequestBodyLimitMiddleware
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
@@ -96,6 +97,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         TrustedHostMiddleware,
         allowed_hosts=settings.allowed_hosts,
     )
+    app.add_middleware(RequestBodyLimitMiddleware, max_bytes=settings.max_request_bytes)
     app.add_middleware(SecurityHeadersMiddleware, hsts=settings.is_production)
     app.add_middleware(
         RequestContextMiddleware,
@@ -132,6 +134,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if not hmac.compare_digest(supplied, expected):
                 raise HTTPException(status_code=401, detail="Metrics authentication failed.")
         elif settings.is_production:
+            # Do not expose operational counters anonymously on a public host.
             raise HTTPException(status_code=404)
         return PlainTextResponse(render_metrics(), media_type="text/plain; version=0.0.4")
 

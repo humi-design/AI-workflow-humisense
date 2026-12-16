@@ -11,9 +11,18 @@ export interface LlmProvider {
   enabled: boolean;
   is_default: boolean;
   has_api_key: boolean;
+  allowed_models: string[];
+  max_output_tokens: number | null;
+  temperature: number | null;
+  timeout_seconds: number | null;
+  retry_policy: Record<string, number>;
   input_cost_per_million: number;
   output_cost_per_million: number;
   monthly_token_limit: number | null;
+  api_key_rotated_at: string | null;
+  consecutive_failures: number;
+  circuit_open_until: string | null;
+  last_success_at: string | null;
   last_health_status: string | null;
   last_health_at: string | null;
   last_error: string | null;
@@ -29,6 +38,78 @@ export interface LlmUsageRow {
   completion_tokens: number;
   total_tokens: number;
   cost_micros: number;
+  succeeded?: number;
+  failed?: number;
+  avg_duration_ms?: number;
+}
+
+export interface LlmModelInfo {
+  name: string;
+  default_model: string;
+  supports_streaming: boolean;
+  supports_structured_output: boolean;
+  timeout_seconds: number;
+  max_output_tokens: number | null;
+  temperature: number | null;
+}
+
+export interface LlmModel {
+  provider_config_id: string;
+  provider: LlmProviderName;
+  configured_model: string;
+  allowed_models: string[];
+  model_info: LlmModelInfo;
+}
+
+export type LlmOperationType =
+  | "general_conversation"
+  | "industrial_investigation"
+  | "complex_reasoning"
+  | "structured_extraction"
+  | "task_planning"
+  | "summarization"
+  | "report_generation";
+
+export interface LlmFallbackTarget {
+  provider: LlmProviderName;
+  model?: string | null;
+}
+
+export interface LlmRoutingPolicy {
+  id: string;
+  operation_type: LlmOperationType;
+  provider: LlmProviderName;
+  model: string | null;
+  fallback_chain: LlmFallbackTarget[];
+  allow_fallback: boolean;
+  sensitive: boolean;
+  enabled: boolean;
+  max_output_tokens: number | null;
+  temperature: number | null;
+  timeout_seconds: number | null;
+  created_by_user_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LlmUsageEvent {
+  id: string;
+  provider: string;
+  model: string;
+  operation: string;
+  request_type: string;
+  user_id: string | null;
+  duration_ms: number;
+  attempt_count: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  cost_micros: number | null;
+  status: string;
+  error_category: string | null;
+  fallback_from_provider: string | null;
+  provider_changed: boolean;
+  created_at: string;
 }
 
 export interface AgentDefinition {
@@ -337,6 +418,13 @@ export async function createProvider(input: {
   api_key?: string;
   is_default?: boolean;
   monthly_token_limit?: number;
+  input_cost_per_million?: number;
+  output_cost_per_million?: number;
+  allowed_models?: string[];
+  max_output_tokens?: number;
+  temperature?: number;
+  timeout_seconds?: number;
+  retry_policy?: Record<string, number>;
 }): Promise<LlmProvider> {
   return apiFetch<LlmProvider>("/ai/providers", {
     method: "POST",
@@ -370,8 +458,66 @@ export async function testProvider(id: string): Promise<LlmProvider> {
   });
 }
 
+export async function rotateProviderKey(id: string, apiKey: string): Promise<LlmProvider> {
+  return apiFetch<LlmProvider>(`/ai/providers/${id}/rotate-key`, {
+    method: "POST",
+    headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify({ api_key: apiKey }),
+  });
+}
+
+export async function fetchModels(): Promise<LlmModel[]> {
+  return apiFetch<LlmModel[]>("/ai/models", { headers: getAuthHeaders() });
+}
+
+export async function fetchRoutingPolicies(): Promise<LlmRoutingPolicy[]> {
+  return apiFetch<LlmRoutingPolicy[]>("/ai/routing-policies", { headers: getAuthHeaders() });
+}
+
+export async function createRoutingPolicy(input: {
+  operation_type: LlmOperationType;
+  provider: LlmProviderName;
+  model?: string;
+  fallback_chain?: LlmFallbackTarget[];
+  allow_fallback?: boolean;
+  sensitive?: boolean;
+  max_output_tokens?: number;
+  temperature?: number;
+  timeout_seconds?: number;
+}): Promise<LlmRoutingPolicy> {
+  return apiFetch<LlmRoutingPolicy>("/ai/routing-policies", {
+    method: "POST",
+    headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateRoutingPolicy(
+  id: string,
+  input: Record<string, unknown>,
+): Promise<LlmRoutingPolicy> {
+  return apiFetch<LlmRoutingPolicy>(`/ai/routing-policies/${id}`, {
+    method: "PATCH",
+    headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteRoutingPolicy(id: string): Promise<void> {
+  await apiFetch<null>(`/ai/routing-policies/${id}`, {
+    method: "DELETE",
+    headers: getAuthHeaders(),
+  });
+}
+
 export async function fetchUsage(days = 30): Promise<LlmUsageRow[]> {
   return apiFetch<LlmUsageRow[]>(`/ai/usage?days=${days}`, { headers: getAuthHeaders() });
+}
+
+export async function fetchUsageEvents(days = 30, limit = 100): Promise<LlmUsageEvent[]> {
+  return apiFetch<LlmUsageEvent[]>(`/ai/usage/events?days=${days}&limit=${limit}`, {
+    headers: getAuthHeaders(),
+  });
 }
 
 export async function fetchAgents(): Promise<AgentDefinition[]> {

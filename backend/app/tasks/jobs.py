@@ -72,6 +72,92 @@ async def expire_approvals(context: TaskContext) -> None:
     )
 
 
+@register_task("inbox-overdue", "Notify owners about overdue inbox work and tasks.")
+async def notify_overdue_inbox(context: TaskContext) -> None:
+    from sqlalchemy import select
+
+    from app.models.enums import TaskStatus, WorkItemStatus
+    from app.models.organization import Organization
+    from app.models.work import Task, WorkItem
+    from app.repositories.base import utcnow
+    from app.services.operations import NotificationService
+
+    terminal_task_statuses = {
+        TaskStatus.COMPLETED,
+        TaskStatus.REJECTED,
+        TaskStatus.FAILED,
+        TaskStatus.CANCELLED,
+    }
+    terminal_work_statuses = {
+        WorkItemStatus.COMPLETED,
+        WorkItemStatus.REJECTED,
+        WorkItemStatus.CANCELLED,
+    }
+    now = utcnow()
+    notified = 0
+    async with context.database.session_factory()() as session:
+        organizations = list((await session.execute(select(Organization.id))).scalars().all())
+        notifications = NotificationService(session)
+        for organization_id in organizations:
+            work_items = list(
+                (
+                    await session.execute(
+                        select(WorkItem).where(
+                            WorkItem.organization_id == organization_id,
+                            WorkItem.deleted_at.is_(None),
+                            WorkItem.due_at.is_not(None),
+                            WorkItem.due_at < now,
+                            WorkItem.status.not_in(terminal_work_statuses),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for work_item in work_items:
+                await notifications.notify_overdue(
+                    organization_id=organization_id,
+                    item_type="work_item",
+                    item_id=work_item.id,
+                    title=work_item.title,
+                    due_at=work_item.due_at,
+                    assigned_employee_id=work_item.assigned_employee_id,
+                    created_by_user_id=work_item.created_by_user_id,
+                )
+                notified += 1
+            tasks = list(
+                (
+                    await session.execute(
+                        select(Task).where(
+                            Task.organization_id == organization_id,
+                            Task.deleted_at.is_(None),
+                            Task.due_at.is_not(None),
+                            Task.due_at < now,
+                            Task.status.not_in(terminal_task_statuses),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for task in tasks:
+                await notifications.notify_overdue(
+                    organization_id=organization_id,
+                    item_type="task",
+                    item_id=task.id,
+                    title=task.title,
+                    due_at=task.due_at,
+                    assigned_employee_id=task.assigned_employee_id,
+                    created_by_user_id=task.created_by_user_id,
+                )
+                notified += 1
+        await session.commit()
+    context.logger.info(
+        "task_completed",
+        extra={"event": "task_completed", "task": "inbox-overdue", "notified": notified},
+    )
+
+
 @register_task("retention-run", "Apply enabled retention policies in safe batches.")
 async def run_retention(context: TaskContext) -> None:
     from sqlalchemy import select
@@ -123,6 +209,31 @@ async def evaluate_alerts(context: TaskContext) -> None:
     context.logger.info(
         "task_completed",
         extra={"event": "task_completed", "task": "alert-evaluate", "fired": fired},
+    )
+
+
+@register_task(
+    "production-alert-evaluate",
+    "Evaluate industrial threshold, ML, quality, stale and operational alerts.",
+)
+async def evaluate_production_alerts(context: TaskContext) -> None:
+    from sqlalchemy import select
+
+    from app.models.organization import Organization
+    from app.services.production import ProductionIntelligenceService
+
+    if not context.settings.production_enabled:
+        return
+    fired = 0
+    async with context.database.session_factory()() as session:
+        organizations = list((await session.execute(select(Organization.id))).scalars().all())
+        for organization_id in organizations:
+            service = ProductionIntelligenceService(session, settings=context.settings)
+            fired += len(await service.evaluate_alerts(organization_id=organization_id))
+        await session.commit()
+    context.logger.info(
+        "task_completed",
+        extra={"event": "task_completed", "task": "production-alert-evaluate", "fired": fired},
     )
 
 

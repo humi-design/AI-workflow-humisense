@@ -357,6 +357,14 @@ headers.
 - Schedule `ml-training` in cron. Do not run training inside a Passenger
   request; Passenger request timeouts and worker blocking apply.
 - Disable `ENABLE_DOCS` in production unless the API is private.
+- Set `MAX_REQUEST_BYTES` above `DOCUMENT_MAX_BYTES` and mirror the same limit
+  in nginx or the hosting proxy. Chunked bodies are buffered up to that limit.
+- Keep `LLM_ALLOW_INSECURE_HTTP=false` and `LLM_ALLOW_PRIVATE_NETWORKS=false`
+  on public deployments. The LLM transport validates and pins every provider
+  address.
+- Set `METRICS_TOKEN` if `/metrics` is reachable from the public internet.
+- Use `SMTP_USE_TLS=true` or `SMTP_USE_SSL=true`; production configuration
+  rejects plaintext SMTP.
 
 ## Troubleshooting
 

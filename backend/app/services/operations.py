@@ -13,13 +13,17 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import NotFoundError
-from app.models.enums import ActorType, MembershipStatus, NotificationStatus
+from app.models.enums import ActorType, MembershipStatus, NotificationStatus, WorkItemPriority
 from app.models.operations import AuditEvent, Notification
 from app.models.organization import Organization
+from app.models.people import Employee
+from app.models.user import User
 from app.repositories.base import utcnow
+from app.repositories.identity import PermissionRepository
 from app.repositories.membership import MembershipRepository
 from app.repositories.operations import AuditEventRepository, NotificationRepository
 from app.schemas.operations import NotificationUpdate
+from app.services.permissions import APPROVAL_DECIDE, WORK_WRITE
 from app.services.validation import require_user
 
 
@@ -390,4 +394,268 @@ class NotificationService:
                 entity_id=entity_id,
                 metadata_json=metadata_json or {},
             )
+        )
+
+    async def notify_users(
+        self,
+        *,
+        organization_id: str,
+        recipient_user_ids: list[str],
+        notification_type: str,
+        title: str,
+        body: str | None = None,
+        entity_type: str | None = None,
+        entity_id: str | None = None,
+        metadata_json: dict[str, Any] | None = None,
+        dedupe_key: str | None = None,
+    ) -> list[Notification]:
+        recipients = sorted({user_id for user_id in recipient_user_ids if user_id})
+        if not recipients:
+            return []
+        existing_keys: set[tuple[str, str]] = set()
+        if dedupe_key and entity_type and entity_id:
+            existing = await self.repo.list_for_entity(
+                organization_id=organization_id,
+                entity_type=entity_type,
+                entity_id=entity_id,
+            )
+            existing_keys = {
+                (item.recipient_user_id, str((item.metadata_json or {}).get("dedupe_key")))
+                for item in existing
+            }
+        created: list[Notification] = []
+        for recipient_user_id in recipients:
+            if dedupe_key and (recipient_user_id, dedupe_key) in existing_keys:
+                continue
+            metadata = dict(metadata_json or {})
+            if dedupe_key:
+                metadata["dedupe_key"] = dedupe_key
+            created.append(
+                await self.repo.add(
+                    Notification(
+                        organization_id=organization_id,
+                        recipient_user_id=recipient_user_id,
+                        notification_type=notification_type,
+                        title=title,
+                        body=body,
+                        entity_type=entity_type,
+                        entity_id=entity_id,
+                        metadata_json=metadata,
+                    )
+                )
+            )
+        return created
+
+    async def notify_permission(
+        self,
+        *,
+        organization_id: str,
+        permission: str,
+        notification_type: str,
+        title: str,
+        body: str | None = None,
+        entity_type: str | None = None,
+        entity_id: str | None = None,
+        metadata_json: dict[str, Any] | None = None,
+        dedupe_key: str | None = None,
+        exclude_user_ids: set[str] | None = None,
+    ) -> list[Notification]:
+        user_ids = await PermissionRepository(self.session).user_ids_for_permission(
+            organization_id=organization_id, permission_code=permission
+        )
+        excluded = exclude_user_ids or set()
+        return await self.notify_users(
+            organization_id=organization_id,
+            recipient_user_ids=[user_id for user_id in user_ids if user_id not in excluded],
+            notification_type=notification_type,
+            title=title,
+            body=body,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            metadata_json=metadata_json,
+            dedupe_key=dedupe_key,
+        )
+
+    async def _employee_user_id(
+        self, *, organization_id: str, employee_id: str | None
+    ) -> str | None:
+        if employee_id is None:
+            return None
+        employee = await self.session.get(Employee, employee_id)
+        if employee is None or employee.organization_id != organization_id:
+            return None
+        return employee.user_id
+
+    async def _user_name(self, user_id: str | None) -> str | None:
+        if not user_id:
+            return None
+        user = await self.session.get(User, user_id)
+        if user is None:
+            return None
+        return user.full_name or user.email
+
+    async def notify_work_item_created(
+        self, *, organization_id: str, work_item: Any, source_label: str
+    ) -> None:
+        assignee_user_id = await self._employee_user_id(
+            organization_id=organization_id,
+            employee_id=work_item.assigned_employee_id,
+        )
+        entity_type = "inbox_item"
+        entity_id = f"work_item:{work_item.id}"
+        if assignee_user_id is not None:
+            await self.notify_users(
+                organization_id=organization_id,
+                recipient_user_ids=[assignee_user_id],
+                notification_type="inbox_work_assigned",
+                title=f"New work assigned: {work_item.title}",
+                body=f"{source_label} work was assigned to you.",
+                entity_type=entity_type,
+                entity_id=entity_id,
+                metadata_json={"work_item_id": work_item.id, "source": work_item.source},
+                dedupe_key=f"work-item-created:{work_item.id}",
+            )
+            return
+        if work_item.priority in {WorkItemPriority.HIGH, WorkItemPriority.URGENT}:
+            await self.notify_permission(
+                organization_id=organization_id,
+                permission=WORK_WRITE,
+                notification_type="inbox_high_priority_work",
+                title=f"{work_item.priority.value.title()} work needs triage: {work_item.title}",
+                body=f"{source_label} work has no owner yet.",
+                entity_type=entity_type,
+                entity_id=entity_id,
+                metadata_json={"work_item_id": work_item.id, "source": work_item.source},
+                dedupe_key=f"work-item-created:{work_item.id}",
+            )
+
+    async def notify_assignment(
+        self,
+        *,
+        organization_id: str,
+        item_type: str,
+        item_id: str,
+        title: str,
+        assigned_employee_id: str | None,
+        actor_user_id: str,
+    ) -> None:
+        recipient = await self._employee_user_id(
+            organization_id=organization_id, employee_id=assigned_employee_id
+        )
+        if recipient is None or recipient == actor_user_id:
+            return
+        actor_name = await self._user_name(actor_user_id)
+        await self.notify_users(
+            organization_id=organization_id,
+            recipient_user_ids=[recipient],
+            notification_type="inbox_work_assigned",
+            title=f"Work assigned: {title}",
+            body=f"{actor_name or 'A teammate'} assigned this item to you.",
+            entity_type="inbox_item",
+            entity_id=f"{item_type}:{item_id}",
+            metadata_json={"item_type": item_type, "item_id": item_id},
+        )
+
+    async def notify_approval_requested(
+        self,
+        *,
+        organization_id: str,
+        approval: Any,
+        task_title: str,
+        requested_by_user_id: str,
+    ) -> None:
+        await self.notify_permission(
+            organization_id=organization_id,
+            permission=APPROVAL_DECIDE,
+            notification_type="inbox_approval_requested",
+            title=f"Approval required: {approval.proposed_action}",
+            body=approval.change_summary or f"Approval requested for {task_title}.",
+            entity_type="inbox_item",
+            entity_id=f"task:{approval.task_id}",
+            metadata_json={
+                "approval_id": approval.id,
+                "task_id": approval.task_id,
+                "proposed_action": approval.proposed_action,
+            },
+            dedupe_key=f"approval-requested:{approval.id}",
+            exclude_user_ids={requested_by_user_id},
+        )
+
+    async def notify_approval_decision(
+        self, *, organization_id: str, approval: Any, task_title: str
+    ) -> None:
+        await self.notify_users(
+            organization_id=organization_id,
+            recipient_user_ids=[approval.requested_by_user_id],
+            notification_type=f"inbox_approval_{approval.status.value}",
+            title=f"Approval {approval.status.value}: {approval.proposed_action}",
+            body=approval.decision_note or f"Decision recorded for {task_title}.",
+            entity_type="inbox_item",
+            entity_id=f"task:{approval.task_id}",
+            metadata_json={"approval_id": approval.id, "task_id": approval.task_id},
+            dedupe_key=f"approval-decision:{approval.id}",
+        )
+
+    async def notify_ai_result(
+        self,
+        *,
+        organization_id: str,
+        execution: Any,
+        task_title: str,
+        task_assigned_employee_id: str | None,
+        task_created_by_user_id: str | None,
+    ) -> None:
+        recipient = await self._employee_user_id(
+            organization_id=organization_id, employee_id=task_assigned_employee_id
+        )
+        recipients = [recipient or task_created_by_user_id or ""]
+        succeeded = execution.status.value == "succeeded"
+        await self.notify_users(
+            organization_id=organization_id,
+            recipient_user_ids=recipients,
+            notification_type="inbox_ai_succeeded" if succeeded else "inbox_ai_failed",
+            title=(
+                f"AI completed: {task_title}" if succeeded else f"AI execution failed: {task_title}"
+            ),
+            body=(
+                execution.output_summary
+                or execution.error_message
+                or "Open the inbox to review the result."
+            ),
+            entity_type="inbox_item",
+            entity_id=f"task:{execution.task_id}",
+            metadata_json={
+                "execution_id": execution.id,
+                "task_id": execution.task_id,
+                "status": execution.status.value,
+            },
+            dedupe_key=f"ai-result:{execution.id}",
+        )
+
+    async def notify_overdue(
+        self,
+        *,
+        organization_id: str,
+        item_type: str,
+        item_id: str,
+        title: str,
+        due_at: datetime,
+        assigned_employee_id: str | None,
+        created_by_user_id: str | None,
+    ) -> None:
+        recipient = await self._employee_user_id(
+            organization_id=organization_id, employee_id=assigned_employee_id
+        )
+        recipients = [recipient or created_by_user_id or ""]
+        day = due_at.date().isoformat()
+        await self.notify_users(
+            organization_id=organization_id,
+            recipient_user_ids=recipients,
+            notification_type="inbox_overdue",
+            title=f"Overdue: {title}",
+            body=f"This item was due on {day} and is still open.",
+            entity_type="inbox_item",
+            entity_id=f"{item_type}:{item_id}",
+            metadata_json={"item_type": item_type, "item_id": item_id, "due_at": day},
+            dedupe_key=f"overdue:{item_type}:{item_id}:{day}",
         )

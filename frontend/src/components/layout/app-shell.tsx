@@ -3,7 +3,12 @@ import { Outlet, useLocation } from "react-router-dom";
 
 import { CompanionConversation } from "@/components/companion/companion-conversation";
 import { Sidebar } from "@/components/layout/sidebar";
-import { ShellContext, type WorkspaceOrganization } from "@/components/layout/shell-context";
+import { MiniAssistant } from "@/components/mini/mini-assistant";
+import {
+  ShellContext,
+  type CompanionOpenContext,
+  type WorkspaceOrganization,
+} from "@/components/layout/shell-context";
 import { Topbar } from "@/components/layout/topbar";
 import { SlideOver } from "@/components/shell/dialog";
 import { NotificationPanel } from "@/components/shell/notification-panel";
@@ -13,12 +18,21 @@ import { useAuth } from "@/providers/auth-provider";
 function CompanionPanel({
   open,
   onClose,
-  contextLabel,
+  context,
+  conversationId,
+  onConversationCreated,
 }: {
   open: boolean;
   onClose: () => void;
-  contextLabel?: string;
+  context?: CompanionOpenContext;
+  conversationId?: string;
+  onConversationCreated: (conversationId: string) => void;
 }) {
+  const contextRef = typeof context === "object" ? context : undefined;
+  const contextLabel =
+    typeof context === "string"
+      ? context
+      : contextRef?.label ?? (contextRef ? `${contextRef.type} ${contextRef.id}` : undefined);
   return (
     <SlideOver
       open={open}
@@ -31,7 +45,13 @@ function CompanionPanel({
       }
       width="max-w-lg"
     >
-      <CompanionConversation contextLabel={contextLabel} compact />
+      <CompanionConversation
+        contextLabel={contextLabel}
+        contextRef={contextRef}
+        conversationId={conversationId}
+        onConversationCreated={onConversationCreated}
+        compact
+      />
     </SlideOver>
   );
 }
@@ -42,7 +62,8 @@ export function AppShell() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [companionOpen, setCompanionOpen] = useState(false);
-  const [companionContext, setCompanionContext] = useState<string | undefined>();
+  const [companionContext, setCompanionContext] = useState<CompanionOpenContext | undefined>();
+  const [companionConversationId, setCompanionConversationId] = useState<string | undefined>();
   const { session, switchOrganization } = useAuth();
 
   useEffect(() => {
@@ -60,8 +81,8 @@ export function AppShell() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const openCompanion = useCallback((contextLabel?: string) => {
-    setCompanionContext(contextLabel);
+  const openCompanion = useCallback((context?: CompanionOpenContext) => {
+    setCompanionContext(context);
     setCompanionOpen(true);
   }, []);
 
@@ -103,7 +124,7 @@ export function AppShell() {
     [openCompanion, organization, organizations, setOrganization],
   );
 
-  if (!organization) {
+  if (!session || !organization) {
     return null;
   }
 
@@ -132,7 +153,14 @@ export function AppShell() {
       <CompanionPanel
         open={companionOpen}
         onClose={() => setCompanionOpen(false)}
-        contextLabel={companionContext}
+        context={companionContext}
+        conversationId={companionConversationId}
+        onConversationCreated={setCompanionConversationId}
+      />
+      <MiniAssistant
+        key={`${session.organization.id}:${session.user.id}`}
+        organizationId={session.organization.id}
+        userId={session.user.id}
       />
     </ShellContext.Provider>
   );

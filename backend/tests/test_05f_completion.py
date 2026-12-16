@@ -131,6 +131,11 @@ async def test_document_lifecycle(settings: Settings, db_session: AsyncSession, 
         downloaded = client.get(f"/api/v1/documents/{document['id']}/download", headers=headers)
         assert downloaded.status_code == 200, downloaded.text
         assert downloaded.content == b"calibration note"
+        audit = client.get(
+            "/api/v1/audit-events?action=document.downloaded", headers=headers
+        )
+        assert audit.status_code == 200, audit.text
+        assert len(audit.json()) == 1
 
         version = client.post(
             f"/api/v1/documents/{document['id']}/versions",

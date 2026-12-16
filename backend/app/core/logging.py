@@ -47,6 +47,29 @@ class _ContextFilter(logging.Filter):
         return True
 
 
+_SECRET_PATTERNS = (
+    (re.compile(r"(?i)([a-z][a-z0-9+.-]*://[^:/\s]+:)([^@\s]+)(@)"), r"\1[redacted]\3"),
+    (re.compile(r"(?i)(bearer\s+)[a-z0-9._~+/=-]{8,}"), r"\1[redacted]"),
+    (re.compile(r"(?i)\b(?:sk|rk|pk)-[a-z0-9_-]{16,}\b"), "[redacted]"),
+    (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "[redacted]"),
+    (re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"), "[redacted]"),
+    (
+        re.compile(
+            r"(?i)\b(password|passwd|secret|token|api[_-]?key|authorization)\s*[=:]\s*([^\s,;]+)"
+        ),
+        r"\1=[redacted]",
+    ),
+    (re.compile(r"(?i)(x-goog-api-key\s*:\s*)([^\s,;]+)"), r"\1[redacted]"),
+)
+
+
+def redact_text(value: str) -> str:
+    redacted = value
+    for pattern, replacement in _SECRET_PATTERNS:
+        redacted = pattern.sub(replacement, redacted)
+    return redacted
+
+
 class JsonFormatter(logging.Formatter):
     """Minimal, dependency-free JSON log formatter."""
 
@@ -55,7 +78,7 @@ class JsonFormatter(logging.Formatter):
             "timestamp": datetime.fromtimestamp(record.created, tz=UTC).isoformat(),
             "level": record.levelname,
             "logger": record.name,
-            "message": record.getMessage(),
+            "message": redact_text(record.getMessage()),
             "service": getattr(record, "service", None),
             "environment": getattr(record, "environment", None),
         }
@@ -66,7 +89,7 @@ class JsonFormatter(logging.Formatter):
             if value is not None:
                 payload[key] = value
         if record.exc_info:
-            payload["exception"] = self.formatException(record.exc_info)
+            payload["exception"] = redact_text(self.formatException(record.exc_info))
         return json.dumps(payload, default=str, ensure_ascii=True)
 
 
@@ -167,7 +190,7 @@ class ConsoleFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         if not getattr(record, "request_id", None):
             record.request_id = "-"
-        return super().format(record)
+        return redact_text(super().format(record))
 
 
 def configure_logging(settings: Settings) -> None:

@@ -463,7 +463,15 @@ class IntentEngine:
         return None
 
     def _sources(self, intent: str, action_type: str | None) -> list[str]:
-        sources = ["asset", "historian", "ml_findings", "production", "quality", "maintenance"]
+        sources = [
+            "asset",
+            "historian",
+            "ml_findings",
+            "production",
+            "quality",
+            "maintenance",
+            "memory",
+        ]
         if intent in {"machine_investigation", "document_question", "maintenance_status"}:
             sources.extend(["documents", "previous_investigations"])
         if intent == "shift_summary":

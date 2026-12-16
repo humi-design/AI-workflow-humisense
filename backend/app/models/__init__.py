@@ -45,6 +45,13 @@ from app.models.industrial import (
 from app.models.ingestion import ConnectorDelivery, ConnectorQuarantine, ConnectorRun
 from app.models.integration import ConnectedAccount, Connector, SourceEvent
 from app.models.membership import OrganizationInvitation, OrganizationMembership
+from app.models.memory import (
+    MemoryChunk,
+    MemoryFeedback,
+    MemoryLearningEvent,
+    MemoryRecord,
+    MemoryVersion,
+)
 from app.models.ml import (
     MLCleanedReading,
     MLDataQualityReport,
@@ -68,6 +75,7 @@ from app.models.platform import (
     AlertEvent,
     AlertRule,
     LLMProviderConfig,
+    LLMRoutingPolicy,
     LLMUsageEvent,
     MLModel,
     MLPrediction,
@@ -77,6 +85,13 @@ from app.models.platform import (
     WorkflowDefinition,
     WorkflowRun,
     WorkflowStepRun,
+)
+from app.models.production import (
+    DowntimeEvent,
+    IndustrialAlert,
+    IndustrialAlertRule,
+    ProductionReport,
+    ProductionTarget,
 )
 from app.models.security import (
     MfaRecoveryCode,
@@ -88,9 +103,14 @@ from app.models.security import (
     WebAuthnCredential,
 )
 from app.models.user import User
-from app.models.work import AIExecution, Approval, Task, TaskComment, WorkItem
+from app.models.work import AIExecution, Approval, InboxComment, Task, TaskComment, WorkItem
 
 __all__ = [
+    "ProductionTarget",
+    "ProductionReport",
+    "IndustrialAlertRule",
+    "IndustrialAlert",
+    "DowntimeEvent",
     "AIExecution",
     "AgentDefinition",
     "AgentRun",
@@ -125,10 +145,17 @@ __all__ = [
     "EmailVerificationToken",
     "Employee",
     "IndustrialTag",
+    "InboxComment",
     "KnowledgeRecord",
     "LLMProviderConfig",
+    "LLMRoutingPolicy",
     "LLMUsageEvent",
     "Machine",
+    "MemoryChunk",
+    "MemoryFeedback",
+    "MemoryLearningEvent",
+    "MemoryRecord",
+    "MemoryVersion",
     "Message",
     "MfaRecoveryCode",
     "MLCleanedReading",

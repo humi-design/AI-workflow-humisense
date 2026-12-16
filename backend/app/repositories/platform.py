@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 
 from app.models.platform import (
     AgentDefinition,
@@ -14,6 +14,7 @@ from app.models.platform import (
     AlertEvent,
     AlertRule,
     LLMProviderConfig,
+    LLMRoutingPolicy,
     LLMUsageEvent,
     MLModel,
     MLPrediction,
@@ -52,6 +53,19 @@ class LLMProviderConfigRepository(BaseRepository[LLMProviderConfig]):
         await self._session.flush()
 
 
+class LLMRoutingPolicyRepository(BaseRepository[LLMRoutingPolicy]):
+    model = LLMRoutingPolicy
+
+    async def get_by_operation(
+        self, *, organization_id: str, operation_type: str
+    ) -> LLMRoutingPolicy | None:
+        stmt = select(LLMRoutingPolicy).where(
+            *self._scoped_where(organization_id),
+            LLMRoutingPolicy.operation_type == operation_type,
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
+
 class LLMUsageRepository(BaseRepository[LLMUsageEvent]):
     model = LLMUsageEvent
 
@@ -78,6 +92,25 @@ class LLMUsageRepository(BaseRepository[LLMUsageEvent]):
                 ),
                 func.coalesce(func.sum(LLMUsageEvent.total_tokens), 0).label("total_tokens"),
                 func.coalesce(func.sum(LLMUsageEvent.cost_micros), 0).label("cost_micros"),
+                func.coalesce(func.avg(LLMUsageEvent.duration_ms), 0).label("avg_duration_ms"),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (LLMUsageEvent.status == "succeeded", 1),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ).label("succeeded"),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (LLMUsageEvent.status != "succeeded", 1),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ).label("failed"),
             )
             .where(
                 LLMUsageEvent.organization_id == organization_id,
@@ -86,6 +119,20 @@ class LLMUsageRepository(BaseRepository[LLMUsageEvent]):
             .group_by(LLMUsageEvent.provider, LLMUsageEvent.model)
         )
         return [dict(row._mapping) for row in (await self._session.execute(stmt)).all()]
+
+    async def list_events(
+        self, *, organization_id: str, since: datetime, limit: int = 100
+    ) -> list[LLMUsageEvent]:
+        stmt = (
+            select(LLMUsageEvent)
+            .where(
+                LLMUsageEvent.organization_id == organization_id,
+                LLMUsageEvent.created_at >= since,
+            )
+            .order_by(LLMUsageEvent.created_at.desc())
+            .limit(min(max(limit, 1), 500))
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
 
 
 class MLModelRepository(BaseRepository[MLModel]):
@@ -131,6 +178,38 @@ class AgentDefinitionRepository(BaseRepository[AgentDefinition]):
 
 class AgentRunRepository(BaseRepository[AgentRun]):
     model = AgentRun
+
+    async def get_by_idempotency(
+        self, *, organization_id: str, idempotency_key: str
+    ) -> AgentRun | None:
+        stmt = select(AgentRun).where(
+            *self._scoped_where(organization_id),
+            AgentRun.idempotency_key == idempotency_key,
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
+    async def list_filtered(
+        self,
+        *,
+        organization_id: str,
+        status: str | None = None,
+        agent_id: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[AgentRun]:
+        conditions = self._scoped_where(organization_id)
+        if status:
+            conditions.append(AgentRun.status == status)
+        if agent_id:
+            conditions.append(AgentRun.agent_id == agent_id)
+        stmt = (
+            select(AgentRun)
+            .where(*conditions)
+            .order_by(AgentRun.created_at.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
 
 
 class AgentRunStepRepository(BaseRepository[AgentRunStep]):

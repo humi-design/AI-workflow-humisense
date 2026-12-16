@@ -15,6 +15,9 @@ export default defineConfig({
     {
       command: ".venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000",
       cwd: "../backend",
+      // The suite registers a fresh tenant per test; keep the test server's
+      // abuse protection from blocking the sixth registration in a run.
+      env: { REGISTRATION_IP_LIMIT: "50" },
       url: "http://127.0.0.1:8000/api/v1/health/live",
       reuseExistingServer: true,
       timeout: 120_000,

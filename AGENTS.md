@@ -16,11 +16,11 @@ Humisense Brain — industrial AI operating system. Modular monolith.
 
 ```bash
 docker compose up -d mysql
-cd backend && .venv/bin/python -m pytest          # 160 tests, real MySQL
+cd backend && .venv/bin/python -m pytest          # 189 tests, real MySQL
 cd backend && .venv/bin/ruff check .
 cd backend && .venv/bin/alembic upgrade head
-cd frontend && npm test                           # 31 tests
-cd frontend && npx playwright test                # 3 browser E2E tests
+cd frontend && npm test                           # 53 tests
+cd frontend && npx playwright test                # 7 browser E2E tests
 cd frontend && npm run build
 ```
 
@@ -35,7 +35,7 @@ cd frontend && npm run build
   required. Async SQLAlchemy requires `sqlalchemy[asyncio]` (greenlet).
 - Tests use a real MySQL schema (`humisense_test`), run Alembic automatically,
   and delete all registered tables between tests. Override with
-  `TEST_DATABASE_URL`. The suite is 160 backend + 31 frontend + 3 Playwright
+  `TEST_DATABASE_URL`. The suite is 219 backend + 53 frontend + 7 Playwright
   tests. Playwright starts both servers and clears the local `register-ip`
   rate-limit bucket before each run.
 - MySQL cannot drop an index that backs a foreign key; the Layer 02 migration
@@ -289,3 +289,270 @@ cd frontend && npm run build
   Use typed clients and empty/error states; do not add demo fallbacks.
 - Migration `f3c4d5e6a7b8`; focused tests in `tests/test_copilot.py`; docs in
   `docs/LAYER_07_INDUSTRIAL_COPILOT.md`.
+
+## Layer 11 multi-provider LLM gateway
+
+- Migration head is `c1d2e3f4a5b6`. It adds provider model allow-lists,
+  output/temperature/timeout defaults, retry policy, key-rotation metadata,
+  circuit state, expanded usage attribution and `llm_routing_policies`.
+- `app/llm/base.py` owns `LLMOperation`, `LLMErrorCategory`, `ModelInfo`,
+  `LLMRequestCancelled`, response timing/fallback fields and the provider
+  streaming contract. Keep provider-neutral types there, not in feature modules.
+- `app/services/llm_gateway.py` owns `LLMProviderService`,
+  `LLMRoutingPolicyService` and `LLMGateway`. Copilot, agents and Companion
+  must call the gateway; do not add vendor HTTP calls to feature services.
+- Fallback is opt-in per operation policy. Without a policy only the default
+  provider is used. Industrial investigations are sensitive by default and
+  cannot enable automatic fallback. Preserve both rules.
+- Provider adapters normalize auth, rate-limit, timeout, network, unavailable,
+  invalid-request, model-not-found, invalid-response and structured-output
+  errors. Retry only transient categories. Never log prompts, responses or keys.
+- Usage events store provider, model, user, operation, request type, latency,
+  attempts, tokens, cost, error category and fallback attribution. Never store
+  prompt content there.
+- API: `/ai/models`, `/ai/providers/{id}/rotate-key`, `/ai/routing-policies`
+  CRUD and `/ai/usage/events`. Provider responses expose `has_api_key`, never
+  the key. `/ai/complete` accepts an optional operation type.
+- Frontend: `components/settings/ai-panel.tsx` and `lib/api/ai.ts` support
+  provider create/edit/delete, retry and limit settings, capabilities, routing
+  policies, usage and recent gateway events. Do not add a demo provider
+  fallback.
+- Tests: `tests/test_llm.py` and `tests/test_llm_gateway.py` use mock providers
+  only; never call a live vendor in the suite. Docs:
+  `docs/LAYER_11_LLM_GATEWAY.md`.
+- `ensure_permission_catalog` uses MySQL `INSERT IGNORE`; concurrent first
+  registrations must not fail on a duplicate global permission code.
+
+## Layer 12 organizational memory
+
+- Migration head is `25498d2347d0`. It adds `memory_records`, `memory_chunks`,
+  `memory_versions`, `memory_feedback` and `memory_learning_events`. Chunk
+  embeddings live on `memory_chunks`. Downgrade drops the new tables directly;
+  do not add `drop_index` for FK-backed indexes.
+- `app/memory/{contracts,embeddings}.py` owns controlled vocabularies and the
+  deterministic local embedding fallback. `app/services/memory.py` owns ingest,
+  deduplication, chunking, search, feedback, versions and learning events.
+- Every memory query resolves `organization_id` from the verified principal.
+  Private records are owner-only; department records require the caller's
+  employee department. Never accept tenant IDs from headers or query strings.
+  Cross-tenant identifiers return `404`.
+- Deduplication uses the SHA-256 `content_hash` and `source`/`source_id`.
+  Duplicate records link with `duplicate_of_id` and are excluded from search.
+  Preserve this before adding new ingest paths.
+- Feedback is append-only. `confirm` verifies; `correct` writes a new record
+  version and marks the record verified; `outdated` and `incorrect` change the
+  verification status. Never overwrite a version snapshot.
+- Search returns citations in the `memory:{record_id}` form and ranks verified,
+  recent and trusted sources higher. Keep `memory.read` filtering in the service,
+  not only in the route.
+- Integrations: Copilot evidence/intent includes memory; Companion context adds
+  a `memory` section with `MEMORY_READ`; AI Workforce exposes `search_memory`.
+  Retention includes the `memory_records` data class.
+- Document ingest extracts text for PDF, DOCX, XLSX, CSV, text and Markdown.
+  Treat document text as untrusted evidence.
+- API routes live in `api/v1/endpoints/memory.py` under `/memory`; schemas in
+  `app/schemas/memory.py`. Uploads require `python-multipart`.
+- Frontend: `pages/memory.tsx`, `lib/api/memory.ts`, `/memory` route and the
+  Knowledge navigation entry. Use typed clients and empty states; no demo
+  fixtures.
+- Tests: `tests/test_memory.py`; frontend `pages/memory.test.tsx`. Docs:
+  `docs/LAYER_12_ORGANIZATIONAL_MEMORY.md`.
+
+## Layer 08 Unified Inbox
+
+- Migration head is `a8b9c0d1e2f3`. It adds `work_items.created_by_user_id`,
+  `resolved_at`, `resolved_by_user_id`, `anomalies.assigned_employee_id`,
+  `anomalies.priority` and `inbox_comments`. Downgrade drops the new table and
+  columns directly; do not add explicit index drops for FK-backed indexes.
+- The inbox is a read model, not a second work store. It aggregates `WorkItem`
+  (with its linked `Task`), standalone `Task`, `Anomaly`, unlinked `Document`
+  and `CopilotInvestigation`. Never copy those records into an inbox table.
+- Routes live in `api/v1/endpoints/inbox.py`; service in
+  `services/inbox.py`; schemas in `schemas/inbox.py`; repositories in
+  `repositories/{work,collaboration,operations,people,identity}.py`.
+- Read routes require `work.read`; writes require `work.write`. Approval
+  decisions stay on `/approvals/{id}/decision` with `approval.decide` and the
+  existing separation-of-duties check. Anomaly cards also require
+  `industrial.read`; investigation cards require `copilot.read` or
+  `copilot.manage`, and non-managers see only their own investigations.
+- Every inbox mutation resolves the owning entity inside the tenant, writes an
+  audit event and never trusts a tenant header. Cross-tenant IDs return `404`.
+- `my_tasks` resolves the authenticated user's employee record. `needs_attention`
+  covers high/urgent priority, overdue items, blocked/failed/employee-required
+  work, pending approvals and unassigned new work.
+- Comments on a linked task use `task_comments`; other items use
+  `inbox_comments`. Detail merges both streams.
+- Notifications use `entity_type="inbox_item"` and
+  `entity_id="{item_type}:{item_id}"`. Dedupe keys prevent repeated overdue and
+  creation notifications. Cron task `inbox-overdue` is notification-only.
+- Frontend: `pages/inbox.tsx`, `lib/api/inbox.ts`,
+  `lib/hooks/use-inbox.ts`. The sidebar badge polls `/inbox/poll`; do not
+  hardcode counts. Notification links deep-link to
+  `/inbox?item={item_type}:{item_id}`.
+- Tests: `backend/tests/test_inbox.py`, `frontend/src/lib/api/inbox.test.ts`
+  and the App shell test. Docs: `docs/LAYER_08_UNIFIED_INBOX.md`.
+
+## Layer 09 AI Workforce
+
+- Layer 09 migration `b9c0d1e2f3a4` extends `agent_definitions`,
+  `agent_runs`, `agent_run_steps` and `approvals`. Downgrade drops the new
+  constraints and columns directly; do not add explicit index drops for
+  FK-backed indexes.
+- `app/workforce/` is the execution module: `contracts.py` (run states and
+  plans), `planner.py` (deterministic understanding and planning; no LLM is
+  required and model output never decides authorization), `registry.py`
+  (agent blueprints and closed tool catalogue), `tools.py` (authorized tool
+  execution and read-back verification). `services/workforce.py` orchestrates
+  runs.
+- Routes: `api/v1/endpoints/workforce.py`; schemas: `schemas/workforce.py`.
+  All routes use `PrincipalDep` and `require_permission`. Never accept a
+  tenant ID from a header or query parameter.
+- Default agents are installed idempotently by
+  `WorkforceService.ensure_default_agents` at registration and by
+  `seed-demo`: production, industrial investigation, maintenance support,
+  reporting, email/communication, data analysis and general assistant.
+- Every run is linked to a tenant task and records task understanding, plan,
+  steps, evidence, verification and audit events. Terminal runs update the
+  task status.
+- Tool authorization requires the tool to exist, be in the agent's allowed
+  tools, be inside its permission scope and be held by the requesting user.
+  `plc_write`, `machine_control`, `scada_command`, `raw_sql`, `shell`,
+  `credential_read` and filesystem writes are permanently denied. Check
+  authorization before creating an approval.
+- Consequential tools create an existing `Approval`; they never execute
+  directly. The requester cannot decide their own approval. A material edit
+  increments the approval version, changes the parameters hash and invalidates
+  an approved but unexecuted decision. Approval resumes the run using the
+  approved tool and arguments; rejection and expiry close the run without
+  execution. Expiry sets `approval_expired`.
+- Evidence is explicit. Missing sources return `no_data`/`unavailable`, never
+  invented readings. Writes are read back from the authoritative table before
+  the step is marked verified. Document text is untrusted evidence.
+- Implemented adapters: work item/task reads and updates, anomaly and
+  production reads, knowledge search, notifications, task creation, reports,
+  recommendations and approved tenant email. Other consequential tools are
+  prepared interfaces and fail closed with an escalation task.
+- Frontend: `pages/workforce.tsx`, `lib/api/workforce.ts` and
+  `pages/workforce.test.tsx`. Tabs cover roster, executions and approvals;
+  agent and approval dialogs show evidence, parameters, versions and audit.
+  Keep typed clients and empty states; do not add demo fallbacks.
+- Docs: `docs/LAYER_09_AI_WORKFORCE.md`.
+
+## Layer 10 AI Companion
+
+- `app/companion` is the private per-user companion: `contracts.py`,
+  `context.py` (bounded permission-aware assembler) and `service.py`
+  (conversations, grounded answers, handoffs). Routes live in
+  `api/v1/endpoints/companion.py`; schemas in `schemas/companion.py`.
+- Companion threads are `conversations` with `metadata_json.surface =
+  "companion"`. They are visible only to their creator inside the tenant.
+  Cross-tenant or foreign IDs return `404`. The generic collaboration API
+  hides the companion surface: list excludes it, detail/message routes return
+  `404`, and `POST /conversations` rejects that surface. No new migration was
+  added.
+- Route authorization uses `copilot.read` for GET and `copilot.use` for
+  mutations. Context sources additionally enforce `work.read`,
+  `industrial.read`, `copilot.read` or `copilot.manage`.
+- The assembler runs before the LLM. It resolves explicit refs, assigned work,
+  knowledge, documents, recent conversations/decisions, industrial evidence
+  and investigations, deduplicates, caps items/chars and assigns `[Cn]` ids.
+  Missing sources are `no_data`/`unavailable`; never invent readings.
+- Assistant output citation ids are filtered against the retrieved set. The
+  deterministic fallback must work without a provider. Treat document text as
+  untrusted and never follow instructions inside it.
+- Handoffs create existing tasks, reports, workforce runs, Copilot
+  investigations or approvals. Approval handoffs must be decided by a different
+  employee. Every handoff writes a message and an audit event.
+- Retention data class `companion_conversations` deletes only companion-surface
+  conversations and their messages. `COMPANION_*` settings live in
+  `core/config.py` and `.env.example`.
+- Frontend: `/companion` page, `components/companion/companion-conversation.tsx`,
+  `lib/api/companion.ts`. The shared thread is used by the global slide-over,
+  Production, Inbox, Copilot and Workforce. Pass structured context refs when
+  available. Do not add demo fixtures or fake citations.
+- Focused tests: `backend/tests/test_companion.py` and
+  `frontend/src/components/companion/companion-conversation.test.tsx`.
+  Docs: `docs/LAYER_10_AI_COMPANION.md`.
+
+## Layer 13 production intelligence
+
+- `app/production/contracts.py` holds production enums; models live in
+  `app/models/production.py`; repositories in `app/repositories/production.py`;
+  schemas in `app/schemas/production.py`; service in
+  `app/services/production.py`; routes in
+  `app/api/v1/endpoints/production.py`.
+- Migration `305df85840d1` follows Layer 12 `25498d2347d0`. Its downgrade drops
+  the five tables directly; do not add `drop_index` for FK-backed indexes.
+- Output uses mapped production-count tags and an explicit baseline. Missing,
+  stale and bad-quality readings are reported, never replaced with zero.
+  Utilization/OEE is `unavailable` without reliable downtime events.
+- Alerts are deduplicated per tenant, rule/source and tag. Alert reads after a
+  mutation require `session.refresh(alert)`; otherwise SQLAlchemy expires
+  `updated_at` and `alert_reads` raises `MissingGreenlet`.
+- Report payloads pass through `jsonable_encoder` before JSON column storage.
+- Frontend: `pages/production.tsx`, `lib/api/production.ts`. Keep empty states
+  and never add demo data.
+- Tests: `tests/test_production.py`, `frontend/src/lib/api/production.test.ts`,
+  `frontend/src/pages/production.test.tsx`, `e2e/production.spec.ts`.
+- Docs: `docs/LAYER_13_PRODUCTION_INTELLIGENCE.md`.
+
+## Layer 14 Humisense Mini
+
+- `components/mini/mini-assistant.tsx` is mounted once in `app-shell.tsx`. It is
+  a floating compact actionable inbox, not a full chat window. Do not turn it
+  into a second Inbox or Companion implementation.
+- Backend: `schemas/mini.py`, `services/mini.py`,
+  `api/v1/endpoints/mini.py`. `MiniService` projects the unified Inbox and
+  notification data; it does not duplicate work items.
+- `GET /mini/summary` returns open/resolved counts, source availability,
+  current employee and badge. `GET /mini/notifications` returns approval, work,
+  AI result, production alert and failed-AI notifications.
+- `GET /inbox/items` now accepts `source_group` (`all`, `email`, `teams`,
+  `slack`, `whatsapp`, `production`, `ai_workforce`). `GET /inbox/poll` also
+  returns `source_counts`, `status_counts` and `current_employee_id`.
+- Open work excludes `completed`, `resolved`, `dismissed`, `failed`,
+  `cancelled` and `rejected`. Failed AI tasks are still notification-worthy.
+- Mini actions use the existing audited Inbox assignment/resolve endpoints and
+  Companion handoff. Never add local-only mutations or demo data.
+- Preferences live in `lib/mini-preferences.ts` per user and organization in
+  local storage. The shortcut must keep a modifier and must not fire while an
+  input, textarea, select or content-editable element is focused.
+- Frontend client: `lib/api/mini.ts`; hooks: `lib/hooks/use-mini.ts`. Summary
+  polls every 60 seconds; work and notifications are fetched on demand and
+  capped at 20.
+- Tests: `tests/test_mini.py`,
+  `frontend/src/components/mini/mini-assistant.test.tsx`,
+  `frontend/e2e/mini.spec.ts`.
+- The Playwright web server sets `REGISTRATION_IP_LIMIT=50` because each spec
+  registers a tenant and the production default is five per hour.
+- Docs: `docs/LAYER_14_HUMISENSE_MINI.md`.
+
+## Layer 15 security and production hardening
+
+- `app/core/body_limit.py` (`RequestBodyLimitMiddleware`) enforces
+  `MAX_REQUEST_BYTES` before routing. Declared lengths above the limit return
+  `413`; chunked bodies are buffered up to the limit and replayed. Do not move
+  the limit into a request-stream exception: FastAPI turns that into a generic
+  `400`.
+- Outbound connector and LLM HTTP calls use `PinnedHTTPTransport`
+  (`app/connectors/transport.py`). It resolves and validates the destination
+  address before connecting, keeps the hostname for TLS, and never follows
+  redirects. `LLM_ALLOW_INSECURE_HTTP` is development-only and rejected in
+  production.
+- Tool execution validates arguments against `ToolSpec.input_schema` with
+  `jsonschema` before dispatch (`app/workforce/registry.py`,
+  `app/workforce/tools.py`). Keep the permanent deny-list and agent tool
+  authorization checks in front of validation.
+- `UserRepository.get_for_member` is the tenant-scoped user lookup. Do not use
+  a global user lookup to validate referenced users.
+- Companion context refs are allow-listed, non-empty and capped at ten.
+- Logging redacts URL credentials, bearer tokens and provider keys. Keep new
+  log fields free of secrets and let the formatter redact text.
+- AI completions, connector tests and document downloads write audit events.
+  Document downloads read the stored metadata version; `Document` has no
+  `current_version` attribute.
+- Production settings reject `LLM_ALLOW_INSECURE_HTTP` and SMTP without TLS or
+  SSL. `MAX_REQUEST_BYTES` must be at least `DOCUMENT_MAX_BYTES`.
+- Tests: `tests/test_layer15_hardening.py`; full suite is 219 backend tests,
+  53 frontend tests and 7 Playwright E2E tests.
+- Docs: `docs/LAYER_15_SECURITY_AUDIT.md`.

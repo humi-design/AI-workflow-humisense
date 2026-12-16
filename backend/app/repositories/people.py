@@ -76,6 +76,13 @@ class EmployeeRepository(BaseRepository[Employee]):
         )
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
+    async def get_by_user_id(self, *, organization_id: str, user_id: str) -> Employee | None:
+        stmt = select(Employee).where(
+            *self._scoped_where(organization_id),
+            Employee.user_id == user_id,
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
     async def search(
         self,
         *,

@@ -111,6 +111,31 @@ def test_production_valid_configuration() -> None:
     assert settings.docs_url == "/docs"
 
 
+def test_production_rejects_insecure_llm_http() -> None:
+    with pytest.raises(ValidationError):
+        make_settings(
+            environment="production",
+            cors_origins=["https://app.humisense.test"],
+            allowed_hosts=["api.humisense.test"],
+            cookie_secure=True,
+            llm_allow_insecure_http=True,
+        )
+
+
+def test_production_rejects_smtp_without_encryption() -> None:
+    with pytest.raises(ValidationError):
+        make_settings(
+            environment="production",
+            cors_origins=["https://app.humisense.test"],
+            allowed_hosts=["api.humisense.test"],
+            cookie_secure=True,
+            email_transport="smtp",
+            smtp_host="smtp.humisense.test",
+            smtp_use_tls=False,
+            smtp_use_ssl=False,
+        )
+
+
 def test_placeholder_secret_is_rejected() -> None:
     with pytest.raises(ValidationError):
         make_settings(secret_key="replace-with-at-least-32-random-characters")

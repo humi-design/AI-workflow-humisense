@@ -192,11 +192,31 @@ class ApprovalCreate(APIModel):
     target_id: str | None = Field(default=None, max_length=255)
     change_summary: str | None = None
     payload: dict[str, Any] = Field(default_factory=dict)
+    evidence_json: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
 
 
 class ApprovalDecision(APIModel):
     status: ApprovalStatus
     decision_note: str | None = None
+
+
+class ApprovalEdit(APIModel):
+    proposed_action: str | None = Field(default=None, min_length=1, max_length=160)
+    target_type: str | None = Field(default=None, min_length=1, max_length=80)
+    target_id: str | None = Field(default=None, max_length=255)
+    change_summary: str | None = None
+    payload: dict[str, Any] | None = None
+    evidence_json: list[dict[str, Any]] | None = Field(default=None, max_length=50)
+    edit_note: str | None = Field(default=None, max_length=2000)
+
+
+class ApprovalRevision(APIModel):
+    note: str = Field(min_length=1, max_length=2000)
+
+
+class ApprovalReassign(APIModel):
+    user_id: str
+    note: str | None = Field(default=None, max_length=2000)
 
 
 class ApprovalResult(APIModel):
@@ -216,10 +236,20 @@ class ApprovalRead(APIModel):
     target_id: str | None = None
     change_summary: str | None = None
     payload: dict[str, Any]
+    version: int
+    parameters_hash: str | None = None
+    evidence_json: list[dict[str, Any]]
     status: ApprovalStatus
     expires_at: datetime | None = None
     decided_at: datetime | None = None
     decision_note: str | None = None
+    revision_requested_at: datetime | None = None
+    revision_note: str | None = None
+    reassigned_to_user_id: str | None = None
+    reassigned_at: datetime | None = None
+    edited_by_user_id: str | None = None
+    edited_at: datetime | None = None
+    superseded_at: datetime | None = None
     executed_at: datetime | None = None
     execution_result: dict[str, Any] | None = None
     verification_result: dict[str, Any] | None = None

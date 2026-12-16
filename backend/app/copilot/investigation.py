@@ -124,6 +124,7 @@ class CopilotInvestigationService:
                 calculations["historical_comparison"] = comparison
         reasoning = await self.reasoner.reason(
             organization_id=organization_id,
+            user_id=user_id,
             question=question,
             intent=intent,
             evidence=evidence,

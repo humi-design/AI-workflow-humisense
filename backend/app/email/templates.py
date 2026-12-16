@@ -135,6 +135,14 @@ def render_email(
             "If this was not you, contact your administrator immediately."
         )
         html = _layout("MFA disabled", escape(text), brand=brand)
+    elif template == "workforce_message":
+        subject = context.get("subject") or f"Message from {organization}"
+        text = context.get("body") or ""
+        html = _layout(
+            subject,
+            escape(text).replace("\n", "<br>"),
+            brand=brand,
+        )
     else:
         raise ValueError(f"Unknown email template: {template}")
     return RenderedEmail(subject=subject, text=text, html=html)

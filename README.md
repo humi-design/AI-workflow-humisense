@@ -22,9 +22,12 @@ intelligence engine (data-quality assessment, anomaly detection, forecasting,
 drift, findings and a checksum-verified model registry), the Layer 07 Industrial
 Copilot (grounded investigations, evidence citations, knowledge retrieval and
 approval-gated actions), retention policies, alert rules and Prometheus metrics
-are operational. A labelled demo
-dataset can be seeded locally. No credentials are seeded and no tenant identity
-is accepted from a request header.
+are operational. Layer 15 adds request-body limits, SSRF-safe outbound
+transports, tool-argument schema validation, log redaction, broader audit
+coverage and production configuration checks; see
+[docs/LAYER_15_SECURITY_AUDIT.md](docs/LAYER_15_SECURITY_AUDIT.md). A labelled
+demo dataset can be seeded locally. No credentials are seeded and no tenant
+identity is accepted from a request header.
 
 ## Stack
 
@@ -297,19 +300,19 @@ recommendations, audit events, notifications and knowledge records.
 ## Tests and quality gates
 
 ```bash
-# Backend: 160 tests against real MySQL 8 (schema is migrated automatically).
+# Backend: 183 tests against real MySQL 8 (schema is migrated automatically).
 cd backend && .venv/bin/python -m pytest
 
 # Backend lint.
 cd backend && .venv/bin/ruff check .
 
-# Frontend: 31 tests (Vitest + Testing Library, real HTTP server for the client).
+# Frontend: 42 tests (Vitest + Testing Library, real HTTP server for the client).
 cd frontend && npm test
 
 # Frontend lint, typecheck and production build.
 cd frontend && npm run lint && npm run typecheck && npm run build
 
-# Browser E2E: 3 Playwright tests (starts backend and Vite automatically).
+# Browser E2E: 4 Playwright tests (starts backend and Vite automatically).
 # One-time browser install: npx playwright install chromium
 cd frontend && npx playwright test
 
@@ -326,7 +329,7 @@ Quality gate checklist for this layer:
 | MySQL connectivity | `curl -i localhost:8000/api/v1/health/ready` | `200`, `database.status=ok` |
 | Alembic migrations | `cd backend && alembic upgrade head` | reaches head |
 | Health endpoint | `curl localhost:8000/api/v1/health/live` | `200` |
-| Tests pass | `pytest`, `npm test`, `npx playwright test` | 160 + 31 + 3 passing |
+| Tests pass | `pytest`, `npm test`, `npx playwright test` | 183 + 42 + 4 passing |
 | README setup | follow this document | reproducible |
 
 ## API surface
@@ -667,6 +670,145 @@ not a generic chatbot and it is not an autonomous controller.
 See [Industrial Copilot](docs/LAYER_07_INDUSTRIAL_COPILOT.md) for contracts,
 runbook and limitations.
 
+## AI Workforce (Layer 09)
+
+Layer 09 turns agents into a governed workforce. A run understands the task,
+plans bounded steps, executes only authorized tools, verifies every write by
+reading the authoritative record back, and requests human approval for
+consequential actions.
+
+- **Agents:** production, industrial investigation, maintenance support,
+  reporting, email/communication, data analysis and a general assistant. Each
+  has explicit responsibilities, tools, permission scope and execution limits.
+- **Planning:** deterministic task understanding covers outcomes, constraints,
+  deadlines, required and missing information. The LLM may add narrative but
+  never decides authorization.
+- **Tools:** a closed registry. PLC/SCADA writes, shell, raw SQL and credential
+  access are permanently denied. An unauthorized agent cannot even create an
+  approval for a consequential tool.
+- **Approval:** the existing approval table is extended with versioning, a
+  parameters hash, evidence, revision and reassignment. The requester cannot
+  decide their own action. A material edit increments the version, recomputes
+  the parameters hash and invalidates an approved but unexecuted decision.
+  Rejection and expiry close the run without execution.
+- **Evidence:** missing data is reported as unavailable, never invented.
+  Documents are untrusted evidence and prompt injection inside them is ignored.
+- **Frontend:** `/workforce` shows active agents, assigned work, running,
+  completed, failed, awaiting approval and awaiting employee counters, execution
+  history and the approval queue.
+
+See [AI Workforce](docs/LAYER_09_AI_WORKFORCE.md) for contracts, lifecycle,
+tool boundaries and tests.
+
+## AI Companion (Layer 10)
+
+Layer 10 adds a private, per-user productivity assistant over the existing
+work, industrial, Copilot, workforce, approval and LLM interfaces.
+
+- **Conversations:** private to their creator inside the organization. Search,
+  rename and delete are available; retention hides expired threads.
+- **Context:** Python assembles authorized explicit references, assigned work,
+  tasks, knowledge, documents, recent conversations and decisions, industrial
+  evidence and investigations. It deduplicates, caps items and characters, and
+  gives every retained item a bracketed citation id.
+- **Grounded answers:** the LLM may synthesize narrative and citations only.
+  Unknown citation ids are filtered. A deterministic fallback works without a
+  provider. Missing sources are `no_data` or `unavailable`, never invented.
+- **Handoff:** a thread can become a task, report request, workforce run,
+  Copilot investigation or approval request. Handoffs write an audit event and
+  never execute a consequential action. Approval handoffs require a different
+  employee to decide.
+- **Entry points:** `/companion`, the global slide-over, Production machine
+  detail, Inbox item detail, Copilot and Workforce.
+
+See [AI Companion](docs/LAYER_10_AI_COMPANION.md) for contracts, context
+boundaries and tests.
+
+## Multi-provider LLM gateway (Layer 11)
+
+Layer 11 centralizes every model call behind one tenant-scoped gateway.
+
+- **Providers:** OpenAI, Anthropic Claude, Groq and Gemini adapters share chat,
+  structured output, streaming where supported, token usage, model information,
+  timeout and normalized error contracts.
+- **Routing:** operation-type policies choose a primary provider/model and an
+  optional fallback chain. Fallback is opt-in; without a policy the request uses
+  only the default provider. Industrial investigations are sensitive and cannot
+  fall back automatically.
+- **Reliability:** bounded retries for rate limits, timeouts and provider
+  outages; a per-provider circuit breaker; request cancellation; monthly token
+  quotas; and key rotation without exposing credentials.
+- **Observability:** every attempt records provider, model, user, operation,
+  latency, attempts, tokens, cost, error category and fallback attribution.
+  Prometheus counters and a duration histogram are emitted at the gateway.
+- **Consumers:** Industrial Copilot, AI Workforce agents and AI Companion all
+  call the same gateway. Settings exposes provider capabilities, routing
+  policies and recent gateway events.
+
+See [LLM gateway](docs/LAYER_11_LLM_GATEWAY.md) for contracts, routing rules,
+error categories and tests.
+
+## Organizational memory (Layer 12)
+
+Layer 12 keeps what the organization has learned and makes it retrievable with
+provenance.
+
+- **Records and versions:** facts, decisions, procedures, machine history and
+  prior outcomes are stored with an immutable version history.
+- **Verification:** confirm, correct, outdated and incorrect feedback are
+  append-only. Corrections create a new version and mark the record verified.
+- **Retrieval:** keyword, semantic and hybrid search with `memory:{id}`
+  citations, tenant scoping and access scopes for organization, department and
+  private records.
+- **Ingestion:** manual records, document upload, tasks, Copilot
+  investigations, workflow runs, knowledge records and connected records.
+- **Consumers:** Copilot evidence, Companion context and the AI Workforce
+  `search_memory` tool.
+
+See [Organizational memory](docs/LAYER_12_ORGANIZATIONAL_MEMORY.md) for the
+data model, access rules and ingestion paths.
+
+## Production intelligence (Layer 13)
+
+Layer 13 turns existing industrial telemetry and ML findings into production
+monitoring without inventing data.
+
+- **Machine monitoring:** latest temperature, pressure, motor current,
+  vibration and cycle-time readings with quality and source timestamps.
+- **Production analytics:** output against explicit targets, line performance,
+  trends by hour, shift, day or week, and data health.
+- **Honest data:** missing, stale and bad-quality readings stay visible.
+  Utilization and OEE are unavailable without reliable downtime records.
+- **Industrial alerts:** threshold, range, change, ML-finding, stale-tag,
+  quality and operational rules with deduplication and acknowledge, assign,
+  resolve, maintenance-task and Copilot investigation actions.
+- **Reports:** daily production, shift, machine, downtime, anomaly and
+  investigation-summary reports with evidence and limitations.
+
+See [Production intelligence](docs/LAYER_13_PRODUCTION_INTELLIGENCE.md) for the
+data model, alert lifecycle and API.
+
+## Humisense Mini (Layer 14)
+
+Layer 14 adds a floating, compact, actionable inbox that is available from any
+workspace route.
+
+- **Mini header:** open work, resolved work, last update time, full-inbox
+  expand, settings and collapse.
+- **Relevant source filters:** All, Email, Teams, Slack, WhatsApp, Production
+  and AI Workforce appear only when they have work or an active connector.
+- **Actionable work:** open, assign to me, ask AI, open Industrial Copilot,
+  review approval and mark resolved using the existing audited Inbox endpoints.
+- **Actionable notifications:** pending approvals, important work, AI results,
+  production alerts and failed AI tasks.
+- **Compact AI companion:** ask, summarize, draft or create a real task through
+  the Companion handoff, then open the full conversation.
+- **Preferences:** per-user default source, configurable shortcut, badge
+  visibility and collapsed/expanded state.
+
+See [Humisense Mini](docs/LAYER_14_HUMISENSE_MINI.md) for the API, source groups
+and verification.
+
 ## Configuration
 
 Settings live in `backend/app/core/config.py` and are validated at startup.
@@ -678,6 +820,11 @@ Settings live in `backend/app/core/config.py` and are validated at startup.
 | `CONNECTOR_ENCRYPTION_KEY` | production | Encrypts connector credentials and Canary tokens. Falls back to a key derived from `SECRET_KEY` in development |
 | `CONNECTOR_ALLOW_PRIVATE_NETWORKS` | no | Permit private/link-local historian targets, default `false` |
 | `CONNECTOR_ALLOW_INSECURE_HTTP` | no | Permit plain HTTP historian targets, default `false` |
+| `COMPANION_ENABLED` | no | Enable the private AI Companion, default `true` |
+| `LLM_TIMEOUT_SECONDS` | no | Default provider request timeout, default `60` |
+| `LLM_MAX_OUTPUT_TOKENS` / `LLM_TEMPERATURE` | no | Gateway output and sampling defaults |
+| `LLM_MAX_RETRIES` / `LLM_RETRY_BASE_DELAY_SECONDS` / `LLM_RETRY_MAX_DELAY_SECONDS` | no | Transient-failure retry budget |
+| `LLM_CIRCUIT_FAILURE_THRESHOLD` / `LLM_CIRCUIT_COOLDOWN_SECONDS` | no | Per-provider circuit breaker |
 | `ACCESS_TOKEN_TTL_MINUTES` | no | Access token lifetime, default `15` |
 | `REFRESH_TOKEN_TTL_DAYS` | no | Refresh session lifetime, default `30` |
 | `PASSWORD_RESET_TTL_MINUTES` | no | Password reset token lifetime, default `30` |
@@ -715,6 +862,12 @@ Settings live in `backend/app/core/config.py` and are validated at startup.
 | `ML_DEDUPE_WINDOW_MINUTES` / `ML_COOLDOWN_MINUTES` | no | Finding dedupe and noise cooldown, defaults `60` / `30` |
 | `ML_MAX_FINDINGS_PER_MACHINE_HOUR` | no | Per-machine hourly finding cap, default `10` |
 | `ML_FORECAST_HORIZON` / `ML_ISOLATION_FOREST_ESTIMATORS` | no | Defaults `24` / `100` |
+| `PRODUCTION_ENABLED` | no | Enable production intelligence, default `true` |
+| `PRODUCTION_STALE_AFTER_SECONDS` | no | Default tag freshness window, default `900` |
+| `PRODUCTION_QUALITY_ALERT_ENABLED` | no | Raise alerts for bad-quality readings, default `true` |
+| `PRODUCTION_ML_ALERT_LOOKBACK_HOURS` | no | ML finding lookback for alerts, default `24` |
+| `PRODUCTION_SHIFT_HOURS` | no | Shift bucket length, default `8` |
+| `PRODUCTION_MAX_TREND_POINTS` | no | Hard trend point cap, default `20000` |
 | `ML_TRAINING_MAX_SECONDS` | no | Worker training budget, default `120` |
 | `COPILOT_ENABLED` | no | Enable the Copilot surface, default `true` |
 | `COPILOT_MAX_WINDOW_DAYS` | no | Maximum investigation window, default `90` |

@@ -59,6 +59,9 @@ class WorkItem(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
     source_event_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("source_events.id", ondelete="SET NULL"), nullable=True
     )
+    created_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     sender_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
@@ -85,6 +88,10 @@ class WorkItem(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
         String(36), ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True
     )
     original_source_reference: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    resolved_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
 
 
@@ -201,6 +208,11 @@ class Approval(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     target_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     change_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    parameters_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    evidence_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
     status: Mapped[ApprovalStatus] = mapped_column(
         enum_type(ApprovalStatus),
         nullable=False,
@@ -210,9 +222,41 @@ class Approval(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     decision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    revision_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    revision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reassigned_to_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    reassigned_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    edited_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     executed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     execution_result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     verification_result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+
+
+class InboxComment(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """A comment attached to any unified inbox item."""
+
+    __tablename__ = "inbox_comments"
+    __table_args__ = (
+        Index("ix_inbox_comments_org_item", "organization_id", "item_type", "item_id"),
+        Index("ix_inbox_comments_item_created", "item_type", "item_id", "created_at"),
+    )
+
+    organization_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    item_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    item_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    author_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
 
 
 class TaskComment(Base, UUIDPrimaryKeyMixin, TimestampMixin):

@@ -51,6 +51,17 @@ class LLMProviderConfig(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         Float, nullable=False, default=0.0, server_default=text("0")
     )
     monthly_token_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    allowed_models: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    max_output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    temperature: Mapped[float | None] = mapped_column(Float, nullable=True)
+    timeout_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
+    retry_policy: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    api_key_rotated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    consecutive_failures: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    circuit_open_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     settings_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     last_health_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
     last_health_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -79,8 +90,55 @@ class LLMUsageEvent(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     cost_micros: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="succeeded")
     error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    error_category: Mapped[str | None] = mapped_column(String(80), nullable=True)
     request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    request_type: Mapped[str] = mapped_column(
+        String(80), nullable=False, default="completion", server_default="completion"
+    )
+    duration_ms: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    attempt_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    fallback_from_provider: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    fallback_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    provider_changed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("0")
+    )
     metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+
+
+class LLMRoutingPolicy(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    __tablename__ = "llm_routing_policies"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "operation_type", name="uq_llm_routing_org_operation"),
+        Index("ix_llm_routing_org_enabled", "organization_id", "enabled"),
+    )
+
+    organization_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    operation_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    provider: Mapped[str] = mapped_column(String(40), nullable=False)
+    model: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    fallback_chain: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
+    allow_fallback: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("0")
+    )
+    sensitive: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("0")
+    )
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("1")
+    )
+    max_output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    temperature: Mapped[float | None] = mapped_column(Float, nullable=True)
+    timeout_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
 
 
 class MLModel(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -192,15 +250,29 @@ class AgentDefinition(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     key: Mapped[str] = mapped_column(String(80), nullable=False)
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    agent_type: Mapped[str] = mapped_column(
+        String(80), nullable=False, default="general_assistant", server_default="general_assistant"
+    )
+    responsibilities: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     system_prompt: Mapped[str] = mapped_column(Text, nullable=False)
     provider: Mapped[str | None] = mapped_column(String(40), nullable=True)
     model: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    input_schema: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    output_schema: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     allowed_tools: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     denied_tools: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    permission_scope: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    execution_limits: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="active", server_default="active"
+    )
     enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("1")
     )
     max_steps: Mapped[int] = mapped_column(Integer, nullable=False, default=6)
+    is_system: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("0")
+    )
     created_by_user_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
@@ -213,6 +285,9 @@ class AgentRun(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         Index("ix_agent_runs_org_status", "organization_id", "status"),
         Index("ix_agent_runs_org_agent", "organization_id", "agent_id"),
         Index("ix_agent_runs_org_created", "organization_id", "created_at"),
+        UniqueConstraint(
+            "organization_id", "idempotency_key", name="uq_agent_runs_org_idempotency"
+        ),
     )
 
     organization_id: Mapped[str] = mapped_column(
@@ -224,9 +299,22 @@ class AgentRun(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         nullable=False,
         index=True,
     )
-    status: Mapped[str] = mapped_column(String(40), nullable=False, default="pending")
+    status: Mapped[str] = mapped_column(String(40), nullable=False, default="requested")
     input_text: Mapped[str] = mapped_column(Text, nullable=False)
+    goal: Mapped[str | None] = mapped_column(Text, nullable=True)
     output_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    understanding_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    plan_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    result_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    verification_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    authorized_permissions: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    risk_level: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="low", server_default="low"
+    )
+    idempotency_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    escalation_task_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True
+    )
     error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     trace_id: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -242,7 +330,9 @@ class AgentRunStep(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "agent_run_steps"
     __table_args__ = (
         Index("ix_agent_run_steps_org_run", "organization_id", "run_id"),
+        Index("ix_agent_run_steps_org_status", "organization_id", "status"),
         UniqueConstraint("run_id", "step_number", name="uq_agent_run_steps_run_number"),
+        UniqueConstraint("run_id", "step_key", name="uq_agent_run_steps_run_key"),
     )
 
     organization_id: Mapped[str] = mapped_column(
@@ -252,11 +342,43 @@ class AgentRunStep(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         String(36), ForeignKey("agent_runs.id", ondelete="CASCADE"), nullable=False, index=True
     )
     step_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    step_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    kind: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="tool", server_default="tool"
+    )
     tool: Mapped[str] = mapped_column(String(80), nullable=False)
-    status: Mapped[str] = mapped_column(String(40), nullable=False, default="succeeded")
+    status: Mapped[str] = mapped_column(String(40), nullable=False, default="planned")
+    depends_on: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    requires_approval: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("0")
+    )
+    approval_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("approvals.id", ondelete="SET NULL"), nullable=True
+    )
+    assigned_employee_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
+    )
+    risk_level: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="low", server_default="low"
+    )
+    idempotency_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    attempt: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    max_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=2, server_default=text("2")
+    )
     input_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     output_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    evidence_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
+    verification_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    verified: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("0")
+    )
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class WorkflowDefinition(Base, UUIDPrimaryKeyMixin, TimestampMixin):
