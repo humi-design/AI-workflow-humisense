@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query, status
 
-from app.api.deps import DbSessionDep, PrincipalDep
+from app.api.deps import DbSessionDep, PrincipalDep, SettingsDep
 from app.schemas.integration import (
     ConnectedAccountCreate,
     ConnectedAccountRead,
@@ -25,9 +25,12 @@ router = APIRouter(tags=["integrations"])
     summary="Create a connected account",
 )
 async def create_connected_account(
-    payload: ConnectedAccountCreate, principal: PrincipalDep, session: DbSessionDep
+    payload: ConnectedAccountCreate,
+    principal: PrincipalDep,
+    session: DbSessionDep,
+    settings: SettingsDep,
 ) -> ConnectedAccountRead:
-    account = await IntegrationService(session).create_account(
+    account = await IntegrationService(session, settings=settings).create_account(
         organization_id=principal.organization_id, payload=payload
     )
     return ConnectedAccountRead.model_validate(account)
@@ -41,9 +44,10 @@ async def create_connected_account(
 async def list_connected_accounts(
     principal: PrincipalDep,
     session: DbSessionDep,
+    settings: SettingsDep,
     connector_id: str | None = None,
 ) -> list[ConnectedAccountRead]:
-    accounts = await IntegrationService(session).list_accounts(
+    accounts = await IntegrationService(session, settings=settings).list_accounts(
         organization_id=principal.organization_id, connector_id=connector_id
     )
     return [ConnectedAccountRead.model_validate(item) for item in accounts]
@@ -56,9 +60,12 @@ async def list_connected_accounts(
     summary="Ingest a source event (idempotent)",
 )
 async def ingest_source_event(
-    payload: SourceEventCreate, principal: PrincipalDep, session: DbSessionDep
+    payload: SourceEventCreate,
+    principal: PrincipalDep,
+    session: DbSessionDep,
+    settings: SettingsDep,
 ) -> SourceEventRead:
-    event = await IntegrationService(session).ingest_event(
+    event = await IntegrationService(session, settings=settings).ingest_event(
         organization_id=principal.organization_id, payload=payload
     )
     return SourceEventRead.model_validate(event)
@@ -68,11 +75,12 @@ async def ingest_source_event(
 async def list_source_events(
     principal: PrincipalDep,
     session: DbSessionDep,
+    settings: SettingsDep,
     source: str | None = None,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> list[SourceEventRead]:
-    events = await IntegrationService(session).list_events(
+    events = await IntegrationService(session, settings=settings).list_events(
         organization_id=principal.organization_id,
         source=source,
         limit=limit,
@@ -87,9 +95,12 @@ async def list_source_events(
     summary="Get a source event",
 )
 async def get_source_event(
-    event_id: str, principal: PrincipalDep, session: DbSessionDep
+    event_id: str,
+    principal: PrincipalDep,
+    session: DbSessionDep,
+    settings: SettingsDep,
 ) -> SourceEventRead:
-    event = await IntegrationService(session).get_event(
+    event = await IntegrationService(session, settings=settings).get_event(
         organization_id=principal.organization_id, event_id=event_id
     )
     return SourceEventRead.model_validate(event)
@@ -106,8 +117,9 @@ async def create_work_item_from_event(
     payload: SourceEventWorkItemCreate,
     principal: PrincipalDep,
     session: DbSessionDep,
+    settings: SettingsDep,
 ) -> WorkItemRead:
-    work_item = await IntegrationService(session).create_work_item_from_event(
+    work_item = await IntegrationService(session, settings=settings).create_work_item_from_event(
         organization_id=principal.organization_id,
         event_id=event_id,
         payload=payload,
