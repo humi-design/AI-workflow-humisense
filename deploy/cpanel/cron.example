@@ -1,0 +1,23 @@
+# Humisense cPanel cron template (UTC).
+#
+# 1. Create /home/USER/.humisense/site.env from site.env.example and chmod 600.
+# 2. Replace /home/USER with the cPanel account path below.
+# 3. Paste these lines into cPanel Cron Jobs.
+#
+# run_task.sh adds flock and the task runner adds MySQL GET_LOCK, so a slow run
+# does not overlap with the next schedule.
+
+* * * * * /home/USER/humisense/deploy/cpanel/run_task.sh email-outbox
+* * * * * /home/USER/humisense/deploy/cpanel/run_task.sh canary-live-poll
+*/5 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh db-check
+*/5 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh connector-retry
+*/5 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh canary-sync
+*/5 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh production-alert-evaluate
+*/15 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh alert-evaluate
+*/15 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh inbox-overdue
+*/15 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh approval-expiry
+5 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh provider-health
+*/30 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh ml-anomaly-scan
+*/10 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh ml-training
+30 2 * * * /home/USER/humisense/deploy/cpanel/run_task.sh retention-run
+15 3 * * 0 /home/USER/humisense/deploy/cpanel/run_task.sh sync-permissions

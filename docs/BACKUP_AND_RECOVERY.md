@@ -5,25 +5,24 @@
 Back up MySQL, the backend environment file, tenant-uploaded documents and any
 deployment-specific configuration. Never commit backups or `.env` files.
 
-## MySQL logical backup
+## MySQL and file backup
 
-Run from the cPanel account or a host with `mysqldump`:
+The Layer 16 script backs up the database, document storage and ML artifacts,
+writes SHA-256 checksums and applies retention:
 
 ```bash
-STAMP=$(date -u +%Y%m%dT%H%M%SZ)
-mkdir -p ~/backups/humisense
-mysqldump \
-  --single-transaction \
-  --quick \
-  --routines \
-  --triggers \
-  --events \
-  --default-character-set=utf8mb4 \
-  -h "$DB_HOST" -u "$DB_USER" -p"$DB_PASSWORD" "$DB_NAME" \
-  | gzip > ~/backups/humisense/humisense-$STAMP.sql.gz
-sha256sum ~/backups/humisense/humisense-$STAMP.sql.gz \
-  > ~/backups/humisense/humisense-$STAMP.sql.gz.sha256
+cd /home/USER/humisense
+HUMISENSE_DB_NAME=cpaneluser_humisense \
+  deploy/cpanel/backup_database.sh \
+  --db-name cpaneluser_humisense \
+  --backup-dir /home/USER/backups/humisense \
+  --mysql-cnf /home/USER/.my.cnf
 ```
+
+`~/.my.cnf` must be mode `600` and contain only the application database user.
+The dump uses `--single-transaction --quick --routines --triggers
+--default-character-set=utf8mb4`. Do not use `--events`: cPanel users often lack
+the `EVENT` privilege and the dump would fail.
 
 Store at least one copy off the cPanel host. Encrypt backups at rest if the
 storage provider does not. Test the restore on a separate database at least
@@ -32,12 +31,19 @@ quarterly.
 ## Restore
 
 ```bash
-gzip -dc humisense-20261207T000000Z.sql.gz \
-  | mysql -h "$DB_HOST" -u "$DB_USER" -p"$DB_PASSWORD" "$DB_NAME"
-cd /home/USER/humisense/backend
+cd /home/USER/humisense
+deploy/cpanel/restore_database.sh \
+  --db-name cpaneluser_humisense \
+  --dump /home/USER/backups/humisense/humisense-db-YYYYMMDDTHHMMSSZ.sql.gz \
+  --mysql-cnf /home/USER/.my.cnf \
+  --yes
+cd backend
 alembic current
 alembic upgrade head
 ```
+
+The restore script verifies the dump checksum when a `.sha256` file exists and
+refuses to run without `--yes`. Restart Passenger after the restore.
 
 If restoring into a fresh database, create it first with
 `utf8mb4_0900_ai_ci`, grant the application user privileges, then restore.
@@ -54,13 +60,16 @@ If restoring into a fresh database, create it first with
 ## Rollback
 
 1. Put the application in maintenance mode or stop the Passenger app.
-2. Restore the previous frontend artifact.
-3. Restore the database backup if the failed release included a destructive
+2. Snapshot the current backend and database.
+3. Restore the previous backend/frontend tree with
+   `deploy/cpanel/rollback_release.sh`; it preserves `.env`, `var`, `logs` and
+   `tmp`.
+4. Restore the database backup if the failed release included a destructive
    migration.
-4. Check out the previous backend release and run `alembic current`.
-5. Run `alembic upgrade head` only if the restored schema is behind the
-   previous release. Do **not** run `alembic downgrade` against production data
-   without a reviewed migration plan and a verified backup.
+5. Check `alembic current`. Run `alembic upgrade head` only if the restored
+   schema is behind the previous release. Do **not** run `alembic downgrade`
+   against production data without a reviewed migration plan and a verified
+   backup.
 6. Restart Passenger and verify `/api/v1/health/live`, `/api/v1/health/ready`
    and a login.
 
@@ -75,5 +84,5 @@ If restoring into a fresh database, create it first with
 ## Verification status
 
 No production backup or restore drill has been executed in this environment.
-The procedure above is documented but **unverified** until run against the real
-host.
+The scripts are implemented and syntax-checked, but the procedure is
+**unverified** until run against the real cPanel host.

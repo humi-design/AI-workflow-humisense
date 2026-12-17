@@ -231,7 +231,7 @@ Then review the generated file against the existing style.
 ### Before opening a pull request
 
 ```bash
-cd backend && .venv/bin/ruff check . && .venv/bin/python -m pytest  # 219 tests
+cd backend && .venv/bin/ruff check . && .venv/bin/python -m pytest  # 222 tests
 cd frontend && npm run lint && npm run typecheck && npm test && npm run build  # 53 tests
 cd frontend && npx playwright test  # 7 browser tests; starts both servers
 ```

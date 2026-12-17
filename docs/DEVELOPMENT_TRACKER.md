@@ -403,3 +403,48 @@ Layer 15 is implemented and verified.
 - [x] Production checks for insecure LLM HTTP and unencrypted SMTP.
 - [x] Layer 07 document-download regression fixed.
 - [ ] External audit-chain anchoring and log shipping.
+
+## Layer 16 cPanel production deployment (2026-12-17)
+
+Layer 16 is **BLOCKED** against its definition of done. The deployment package
+is implemented and locally verified; no cPanel host was available for the real
+deployment, restore drill or production smoke test.
+
+- [x] Host compatibility audit script covering Python, Passenger, `a2wsgi`,
+  MySQL version/grants/charset, static root, cron, outbound TLS, SSL, resources,
+  storage and WebSockets.
+- [x] Production environment validator that rejects local hosts, wildcard CORS,
+  insecure cookies/HTTP and development database passwords.
+- [x] Passenger lifespan adapter and WSGI entrypoint.
+- [x] Cross-process MySQL `GET_LOCK` task lock with retry/attempt recording.
+- [x] Registered idempotent `sync-permissions` task.
+- [x] Full cron schedule and overlap-safe `run_task.sh` wrapper.
+- [x] Frontend production build script and SPA/cache `.htaccess`.
+- [x] Host-side release, backup, restore and rollback scripts.
+- [x] Public and authenticated smoke tests, including work-item CRUD.
+- [x] Deployment guide, checklist, security notes and final report.
+- [ ] Actual cPanel Python application creation and Passenger startup.
+- [ ] Actual cPanel MySQL grants, charset and migration run.
+- [ ] AutoSSL/TLS, CORS and cookie verification on real domains.
+- [ ] Real cPanel cron execution and log rotation.
+- [ ] Real organization switching with a multi-organization account.
+- [ ] Real LLM provider call and real Canary connectivity.
+- [ ] Real cPanel backup and restore drill.
+
+Verification (local):
+
+```text
+Backend: 222 passed
+Frontend: 53 passed in 16 files
+Playwright: 7 passed
+Ruff check passed; Layer 16 files formatted
+Frontend lint/typecheck/build: passed
+Alembic head: 305df85840d1; drift clean
+Local authenticated smoke: 15 pass, 2 skipped (no second org, no billable LLM call)
+Cron wrapper: db-check and sync-permissions passed; overlap skip observed
+Audit dry run: script executed; correctly reported non-cPanel local host
+Actual cPanel deployment: BLOCKED
+```
+
+Docs: `docs/LAYER_16_CPANEL_DEPLOYMENT.md`,
+`docs/LAYER_16_DEPLOYMENT_REPORT.md`, `docs/DEPLOYMENT_CPANEL.md`.

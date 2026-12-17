@@ -67,7 +67,7 @@ release engineering.
 | 05E | CI with MySQL, migrations, tests, audits and secret scan | PARTIAL → IMPLEMENTED | `.github/workflows/ci.yml` extended with typecheck, migration round trip, dependency audit and TruffleHog | Medium | Confirm the workflow runs on the remote repository |
 | 05E | Security testing: invalid JWT, issuer, algorithm, token reuse, IDOR, cross-tenant | PARTIAL → IMPROVED | Added invalid issuer/algorithm, reset reuse, invitation reuse, MFA recovery reuse and self-approval tests | Medium | Add webhook replay and concurrent-refresh tests |
 | 05E | Observability: structured logs, request IDs, health/readiness | COMPLETE | `core/logging.py`, middleware, health tests | Low | Preserve |
-| 05E | cPanel deployment, backup/restore, rollback | PARTIAL | `docs/DEPLOYMENT.md` documents cPanel; no real deployment or restore drill | High | Verify on a real cPanel host; run backup/restore drill |
+| 05E | cPanel deployment, backup/restore, rollback | PARTIAL | Layer 16 adds audit, Passenger adapter, cron runner, backup/restore/rollback scripts and smoke tests; no real cPanel deployment or restore drill | High | Execute `docs/LAYER_16_CPANEL_DEPLOYMENT.md` on a real host and record section 12 |
 | 05E | Frontend lint | MISSING | No ESLint configuration; typecheck is the current static gate | Low | Add ESLint when frontend rules are agreed |
 
 ## Changes made during this audit
@@ -102,5 +102,5 @@ release engineering.
 **CONTROLLED PILOT READY** for the implemented authentication, tenancy,
 work-item and approval slice. The platform is **not** production verified:
 Canary and the other enterprise connectors are not operational, several
-management surfaces are missing, and no real cPanel deployment or restore drill
+management surfaces are missing, and no real cPanel deployment or restore drill (Layer 16 is packaged but BLOCKED on host access)
 has been performed.

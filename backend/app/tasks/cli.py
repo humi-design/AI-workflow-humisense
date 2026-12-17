@@ -28,6 +28,18 @@ def _build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("list", help="List registered tasks")
     run_parser = subparsers.add_parser("run", help="Run a registered task")
     run_parser.add_argument("name", help="Task name")
+    run_parser.add_argument(
+        "--retries",
+        type=int,
+        default=0,
+        help="Retry transient failures this many times (default: 0)",
+    )
+    run_parser.add_argument(
+        "--retry-delay",
+        type=float,
+        default=5.0,
+        help="Initial retry delay in seconds; doubles per attempt (default: 5)",
+    )
     platform_parser = subparsers.add_parser(
         "platform-admin", help="Explicitly provision platform administrators"
     )
@@ -269,7 +281,43 @@ async def _seed_canary(scenario: str, history_hours: int, settings: Settings) ->
         await database.dispose()
 
 
-async def _execute(name: str, settings: Settings) -> int:
+async def _finish_run(
+    database: Database,
+    run_id: str,
+    *,
+    status: str,
+    attempt: int,
+    max_attempts: int,
+    error: Exception | None = None,
+) -> None:
+    from datetime import UTC, datetime
+
+    from app.models.platform import TaskRun
+
+    async with database.session_factory()() as session:
+        record = await session.get(TaskRun, run_id)
+        if record is None:
+            return
+        record.status = status
+        if status in {"succeeded", "failed"}:
+            record.completed_at = datetime.now(UTC).replace(tzinfo=None)
+        if error is not None:
+            record.error_message = str(error)[:2000]
+        record.metadata_json = {
+            **(record.metadata_json or {}),
+            "attempt": attempt,
+            "max_attempts": max_attempts,
+        }
+        await session.commit()
+
+
+async def _execute(
+    name: str,
+    settings: Settings,
+    *,
+    retries: int = 0,
+    retry_delay: float = 5.0,
+) -> int:
     task = get_task(name)
     if task is None:
         logger.error("unknown_task", extra={"event": "unknown_task", "task": name})
@@ -286,33 +334,78 @@ async def _execute(name: str, settings: Settings) -> int:
     from datetime import UTC, datetime
 
     from app.models.platform import TaskRun
+    from app.tasks.locking import acquire_task_lock, release_task_lock
 
-    started = datetime.now(UTC).replace(tzinfo=None)
-    async with database.session_factory()() as session:
-        run = TaskRun(task_name=name, status="running", started_at=started)
-        session.add(run)
-        await session.commit()
-        run_id = run.id
+    lock = None
     try:
-        await task.handler(context)
+        try:
+            lock = await acquire_task_lock(database.engine, name)
+        except Exception:
+            logger.exception("task_lock_failed", extra={"event": "task_lock_failed", "task": name})
+            return 1
+        if lock is None:
+            logger.info(
+                "task_skipped_locked",
+                extra={"event": "task_skipped_locked", "task": name},
+            )
+            return 0
+
+        max_attempts = max(1, retries + 1)
+        started = datetime.now(UTC).replace(tzinfo=None)
         async with database.session_factory()() as session:
-            record = await session.get(TaskRun, run_id)
-            if record is not None:
-                record.status = "succeeded"
-                record.completed_at = datetime.now(UTC).replace(tzinfo=None)
-                await session.commit()
-        return 0
-    except Exception as exc:
-        async with database.session_factory()() as session:
-            record = await session.get(TaskRun, run_id)
-            if record is not None:
-                record.status = "failed"
-                record.completed_at = datetime.now(UTC).replace(tzinfo=None)
-                record.error_message = str(exc)[:2000]
-                await session.commit()
-        logger.exception("task_failed", extra={"event": "task_failed", "task": name})
+            run = TaskRun(
+                task_name=name,
+                status="running",
+                started_at=started,
+                metadata_json={"attempt": 1, "max_attempts": max_attempts},
+            )
+            session.add(run)
+            await session.commit()
+            run_id = run.id
+
+        for attempt in range(1, max_attempts + 1):
+            try:
+                await task.handler(context)
+                await _finish_run(
+                    database,
+                    run_id,
+                    status="succeeded",
+                    attempt=attempt,
+                    max_attempts=max_attempts,
+                )
+                return 0
+            except Exception as exc:
+                logger.exception(
+                    "task_failed",
+                    extra={
+                        "event": "task_failed",
+                        "task": name,
+                        "attempt": attempt,
+                        "max_attempts": max_attempts,
+                    },
+                )
+                if attempt >= max_attempts:
+                    await _finish_run(
+                        database,
+                        run_id,
+                        status="failed",
+                        attempt=attempt,
+                        max_attempts=max_attempts,
+                        error=exc,
+                    )
+                    return 1
+                await _finish_run(
+                    database,
+                    run_id,
+                    status="retrying",
+                    attempt=attempt,
+                    max_attempts=max_attempts,
+                    error=exc,
+                )
+                await asyncio.sleep(min(retry_delay * (2 ** (attempt - 1)), 60.0))
         return 1
     finally:
+        await release_task_lock(lock)
         await database.dispose()
 
 
@@ -334,7 +427,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         return asyncio.run(_seed_canary(args.scenario, args.history_hours, settings))
     if args.command == "sync-permissions":
         return asyncio.run(_sync_permissions(settings))
-    return asyncio.run(_execute(args.name, settings))
+    return asyncio.run(
+        _execute(
+            args.name,
+            settings,
+            retries=args.retries,
+            retry_delay=args.retry_delay,
+        )
+    )
 
 
 if __name__ == "__main__":

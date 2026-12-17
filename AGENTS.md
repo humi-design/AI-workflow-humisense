@@ -35,7 +35,7 @@ cd frontend && npm run build
   required. Async SQLAlchemy requires `sqlalchemy[asyncio]` (greenlet).
 - Tests use a real MySQL schema (`humisense_test`), run Alembic automatically,
   and delete all registered tables between tests. Override with
-  `TEST_DATABASE_URL`. The suite is 219 backend + 53 frontend + 7 Playwright
+  `TEST_DATABASE_URL`. The suite is 222 backend + 53 frontend + 7 Playwright
   tests. Playwright starts both servers and clears the local `register-ip`
   rate-limit bucket before each run.
 - MySQL cannot drop an index that backs a foreign key; the Layer 02 migration
@@ -113,7 +113,7 @@ cd frontend && npm run build
   calls use the authenticated `/ai/complete` endpoint. Never add an organization
   header or fake sign-in.
 - `Makefile` targets wrap the common workflows (`make help`).
-- cPanel deployment uses `backend/passenger_wsgi.py` with `a2wsgi`.
+- cPanel deployment uses `backend/passenger_wsgi.py` with `a2wsgi` and the Layer 16 scripts in `deploy/cpanel/`.
 
 ## Layer 05B tenant security
 
@@ -553,6 +553,41 @@ cd frontend && npm run build
   `current_version` attribute.
 - Production settings reject `LLM_ALLOW_INSECURE_HTTP` and SMTP without TLS or
   SSL. `MAX_REQUEST_BYTES` must be at least `DOCUMENT_MAX_BYTES`.
-- Tests: `tests/test_layer15_hardening.py`; full suite is 219 backend tests,
+- Tests: `tests/test_layer15_hardening.py`; full suite is 222 backend tests,
   53 frontend tests and 7 Playwright E2E tests.
 - Docs: `docs/LAYER_15_SECURITY_AUDIT.md`.
+
+## Layer 16 cPanel production deployment
+
+- cPanel assets live in `deploy/cpanel/`. The canonical procedure is
+  `docs/LAYER_16_CPANEL_DEPLOYMENT.md`; the status report is
+  `docs/LAYER_16_DEPLOYMENT_REPORT.md`.
+- Run `audit_host.py` on the target host before uploading. It checks Python,
+  Passenger, `a2wsgi`, MySQL, grants, charset, static root, cron, outbound TLS,
+  SSL, resources, storage and WebSockets. Do not treat a local audit as a cPanel
+  pass.
+- `passenger_wsgi.py` wraps `app.main:app` with `app.cpanel.LifespanASGIMiddleware`
+  and `a2wsgi`. The middleware starts FastAPI lifespan once and shuts it down at
+  process exit so the SQLAlchemy pool stays on the serving event loop. Passenger
+  WSGI cannot carry WebSockets; Humisense has no WebSocket routes today.
+- `check_env.py` validates production settings without printing secrets. It
+  rejects local hosts, wildcard CORS, insecure cookies, insecure HTTP and
+  development database passwords, and flags storage inside `public_html`.
+- `run_task.sh` is the cron entrypoint. It loads
+  `/home/USER/.humisense/site.env`, rotates logs at 10 MB, uses `flock` and
+  relies on the runner's MySQL `GET_LOCK`. `cron.example` is the canonical
+  schedule; `sync-permissions` is now a registered idempotent task.
+- `deploy_release.sh` installs dependencies, runs `alembic upgrade head`, copies
+  the static build and touches `tmp/restart.txt`. `backup_database.sh`,
+  `restore_database.sh` and `rollback_release.sh` are guarded; restore requires
+  `--yes`.
+- `smoke_test.py` covers public health, login, organization list/switch,
+  dashboard, inbox, Copilot, workforce, approvals, providers, optional LLM call,
+  work-item create/read/update/delete, cron entrypoint and logs. Use
+  `--skip-mutations` for read-only runs.
+- Static root must contain only `frontend/dist` contents plus
+  `public_html.htaccess`; never upload `backend/`, `.env`, `node_modules`,
+  source maps or `.git`.
+- Actual cPanel deployment and restore drill remain BLOCKED. Do not mark Layer
+  16 complete until section 12 of the Layer 16 guide is filled in on the real
+  host.

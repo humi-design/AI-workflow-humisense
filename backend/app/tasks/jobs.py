@@ -23,6 +23,31 @@ async def check_database(context: TaskContext) -> None:
 
 
 @register_task(
+    "sync-permissions",
+    "Add new permissions and refresh default roles for every organization.",
+)
+async def sync_permissions(context: TaskContext) -> None:
+    from sqlalchemy import select
+
+    from app.models.organization import Organization
+    from app.services.permissions import ensure_default_roles
+
+    async with context.database.session_factory()() as session:
+        organization_ids = list((await session.execute(select(Organization.id))).scalars())
+        for organization_id in organization_ids:
+            await ensure_default_roles(session, organization_id=organization_id)
+        await session.commit()
+    context.logger.info(
+        "task_completed",
+        extra={
+            "event": "task_completed",
+            "task": "sync-permissions",
+            "organizations": len(organization_ids),
+        },
+    )
+
+
+@register_task(
     "connector-retry",
     "Retry failed connector deliveries that are due and quarantine exhausted ones.",
 )

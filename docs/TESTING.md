@@ -80,6 +80,7 @@ cd backend
 | 05F completion | `tests/test_05f_completion.py` | Task comments, approval expiry, audit manifest, document lifecycle, REST polling and SSRF, demo seed |
 | Layer 06 platform | `tests/test_layer06_platform.py` | Provider isolation, agent runs, workflows, ML, retention, alerts, telemetry aggregation and audit tamper detection |
 | Operations | `tests/test_tasks.py` | Cron task registry, CLI, unknown task failure |
+| Layer 16 cPanel | `tests/test_layer16_cpanel.py` | WSGI lifespan adapter, MySQL cross-process task lock, retry/attempt persistence |
 | Health/errors/logging | `tests/test_health.py`, `tests/test_errors.py` | Liveness/readiness, request IDs, security headers, error envelope |
 
 ## Frontend coverage map
@@ -94,10 +95,18 @@ cd backend
 
 ## Browser E2E
 
-`frontend/e2e/security.spec.ts` covers unauthenticated redirect and a new
-organization reaching the security settings surface. It starts the Vite dev
-server and uses a dedicated test database/rate-limit reset. It is not a
+The Playwright suite contains seven specs: security (unauthenticated redirect,
+security settings and ML intelligence), workforce, production, companion and
+Mini. It starts the Vite dev server, starts the FastAPI server, uses a dedicated
+test database and clears the registration rate-limit bucket. It is not a
 substitute for a full WebAuthn ceremony test.
+
+The cPanel smoke test is separate: `deploy/cpanel/smoke_test.py` runs against a
+deployed site and covers health, login, organization list/switch, dashboard,
+inbox, Copilot, workforce, approvals, providers, optional LLM, work-item CRUD,
+cron and logs. A local authenticated dry run passed 15 checks with 2 skipped
+(no second organization and no billable LLM call). The real cPanel run remains
+BLOCKED.
 
 ## Security test gaps
 

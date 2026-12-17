@@ -28,6 +28,10 @@ coverage and production configuration checks; see
 [docs/LAYER_15_SECURITY_AUDIT.md](docs/LAYER_15_SECURITY_AUDIT.md). A labelled
 demo dataset can be seeded locally. No credentials are seeded and no tenant
 identity is accepted from a request header.
+Layer 16 packages the cPanel production deployment: compatibility audit,
+Passenger lifespan adapter, cron overlap guards, backup/restore, rollback and
+end-to-end smoke tests. Actual cPanel deployment is still blocked pending host
+access; see [`docs/LAYER_16_CPANEL_DEPLOYMENT.md`](docs/LAYER_16_CPANEL_DEPLOYMENT.md).
 
 ## Stack
 
@@ -967,21 +971,24 @@ checklist.
 
 The deployment target is a cPanel-style host:
 
-1. Build the frontend with `npm run build` and upload `frontend/dist` to
-   `public_html`.
-2. Deploy `backend/` as a cPanel Python application using
-   `passenger_wsgi.py` (ASGI wrapped with `a2wsgi`).
-3. Run `alembic upgrade head` from the cPanel Python environment.
-4. Configure `EMAIL_TRANSPORT=smtp` and schedule
-   `python -m app.tasks.cli run email-outbox` every minute. Schedule
-   `python -m app.tasks.cli run ml-training` every minute (or every five
-   minutes) for queued ML training jobs.
-5. Configure environment variables, including `WEBAUTHN_RP_ID` and
-   `WEBAUTHN_ORIGIN` for the deployed domain, and grant MySQL privileges.
-6. Add cron entries that call `python -m app.tasks.cli run <task>`.
+1. Run `deploy/cpanel/audit_host.py` on the target host and fix every failure.
+2. Build the frontend with `deploy/cpanel/build_frontend.sh --api-url ...` and
+   upload `frontend/dist` contents to `public_html`.
+3. Deploy `backend/` as a cPanel Python application using
+   `passenger_wsgi.py` (ASGI wrapped with `a2wsgi`) and run
+   `deploy/cpanel/check_env.py`.
+4. Run `alembic upgrade head` from the cPanel Python environment.
+5. Configure `EMAIL_TRANSPORT=smtp`, `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGIN`,
+   exact CORS/hosts and database grants.
+6. Install `deploy/cpanel/cron.example` with `run_task.sh`; it covers email,
+   connectors, Canary, alerts, inbox, approvals, ML, retention and permission
+   sync with overlap protection.
+7. Run `deploy/cpanel/smoke_test.py` with a real owner account and record the
+   results.
 
-Exact commands, `.htaccess` rules, CORS layout and rollback steps are in
-[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
+Exact commands, `.htaccess` rules, CORS layout, backup/restore and rollback
+steps are in [`docs/LAYER_16_CPANEL_DEPLOYMENT.md`](docs/LAYER_16_CPANEL_DEPLOYMENT.md).
+Actual cPanel deployment is **BLOCKED** until a host is available.
 
 For a VPS or container host, run `uvicorn app.main:app` behind nginx with the
 same environment variables and serve `frontend/dist` as static files.
@@ -999,6 +1006,8 @@ same environment variables and serve `frontend/dist` as static files.
 - [Canary historian integration](docs/CANARY_INTEGRATION.md)
 - [ML intelligence engine](docs/ML_INTELLIGENCE.md)
 - [Testing](docs/TESTING.md)
+- [Layer 16 cPanel deployment guide](docs/LAYER_16_CPANEL_DEPLOYMENT.md)
+- [Layer 16 deployment report](docs/LAYER_16_DEPLOYMENT_REPORT.md)
 - [cPanel deployment checklist](docs/DEPLOYMENT_CPANEL.md)
 - [Backup and recovery](docs/BACKUP_AND_RECOVERY.md)
 - [Known limitations](docs/KNOWN_LIMITATIONS.md)
