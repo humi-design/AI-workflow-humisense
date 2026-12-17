@@ -1,13 +1,14 @@
 """cPanel Passenger entrypoint.
 
 cPanel's Python application runner is WSGI, so the ASGI app is wrapped with
-``a2wsgi``. Install the ``cpanel`` extra (``pip install a2wsgi``) on the host.
+``a2wsgi``. ``LifespanASGIMiddleware`` also runs FastAPI startup/shutdown once
+per process. Install ``requirements.txt`` (which includes ``a2wsgi``) on the
+host.
 """
 
 from __future__ import annotations
 
-from a2wsgi import ASGIMiddleware
-
+from app.cpanel import LifespanASGIMiddleware
 from app.main import app as asgi_app
 
-application = ASGIMiddleware(asgi_app)
+application = LifespanASGIMiddleware(asgi_app, wait_time=30)

@@ -257,10 +257,13 @@ async def list_work_items(
 - [ ] TLS terminated by the host or reverse proxy
 - [ ] `LOG_FORMAT=json` and log retention configured
 - [ ] `.env` permissions `600`, outside the web root
-- [ ] Cron uses the absolute virtualenv Python
-- [ ] Backups tested, including restore
+- [ ] `deploy/cpanel/audit_host.py` and `deploy/cpanel/check_env.py` pass on the target host
+- [ ] Cron uses `deploy/cpanel/run_task.sh` with the absolute virtualenv Python and `site.env`
+- [ ] Backups tested, including restore; see `deploy/cpanel/backup_database.sh` and `restore_database.sh`
+- [ ] `CONNECTOR_ALLOW_PRIVATE_NETWORKS=false`, `CONNECTOR_ALLOW_INSECURE_HTTP=false` and `LLM_ALLOW_INSECURE_HTTP=false`
+- [ ] `/metrics` is token-protected or intentionally returns 404
 - [ ] Provider keys scoped to the minimum required permissions
-- [ ] `alembic current` equals `b2c3d4e5f6a7` (or the current head) after deployment
+- [ ] `alembic current` equals `305df85840d1` (or the current head) after deployment
 - [ ] `EMAIL_TRANSPORT=smtp` configured and the `email-outbox` cron runs every minute
 - [ ] `MFA_ENABLED=true`; decide whether each organization sets `mfa_required`
 - [ ] `WEBAUTHN_RP_ID` is the production domain and `WEBAUTHN_ORIGIN` is the exact HTTPS origin
@@ -375,6 +378,10 @@ data.
   are never logged, and the adapter fails closed on any non-`Good` Canary
   response. Do not expose a historian directly to the internet.
 - CI adds `pip-audit`, `npm audit --audit-level=high` and TruffleHog.
+
+The cPanel production procedure and current verification status are in
+[`LAYER_16_CPANEL_DEPLOYMENT.md`](LAYER_16_CPANEL_DEPLOYMENT.md). Actual cPanel
+deployment and restore verification remain blocked until a host is available.
 
 Remaining security blockers are listed in
 [`KNOWN_LIMITATIONS.md`](KNOWN_LIMITATIONS.md): tamper-evident audit export,

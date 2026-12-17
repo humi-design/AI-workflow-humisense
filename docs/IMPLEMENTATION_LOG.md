@@ -714,3 +714,43 @@ pip-audit: no known vulnerabilities
 npm audit --omit=dev: 0 vulnerabilities
 Alembic head: 305df85840d1; no Layer 15 migration
 ```
+
+## Layer 16 — cPanel production deployment (2026-12-17)
+
+Packaged and locally verified the cPanel deployment. A real cPanel deployment
+was not possible because no host, domain or MySQL instance was available; the
+layer remains blocked against its production definition of done.
+
+- Added `deploy/cpanel/audit_host.py` for Python, Passenger, ASGI adapter,
+  MySQL, grants, charset, static root, cron, outbound TLS, SSL, resources,
+  storage and WebSocket compatibility.
+- Added `deploy/cpanel/check_env.py` to validate production settings and secret
+  file permissions without printing secrets.
+- Added `LifespanASGIMiddleware` and wrapped `app.main:app` in
+  `passenger_wsgi.py` so FastAPI lifespan runs once per Passenger process.
+- Added MySQL `GET_LOCK` task locking and retry/attempt recording; added the
+  idempotent `sync-permissions` task.
+- Added `run_task.sh`, `cron.example` and `site.env.example` for the complete
+  cron schedule with `flock`, retries and log rotation.
+- Added frontend build, release, backup, restore and rollback scripts plus the
+  SPA/cache `public_html.htaccess`.
+- Added `smoke_test.py` for public health, authenticated application flows,
+  work-item CRUD, cron and log checks.
+- Added `docs/LAYER_16_CPANEL_DEPLOYMENT.md`,
+  `docs/LAYER_16_DEPLOYMENT_REPORT.md`, updated `docs/DEPLOYMENT_CPANEL.md`,
+  `docs/DEPLOYMENT.md`, `docs/SECURITY.md` and `docs/KNOWN_LIMITATIONS.md`.
+- Added `tests/test_layer16_cpanel.py`.
+
+Verification:
+
+```text
+Backend: 222 passed
+Frontend: 53 passed in 16 files
+Playwright: 7 passed
+Frontend lint/typecheck/build: passed
+Ruff check passed; Layer 16 files formatted
+Alembic head: 305df85840d1; drift clean
+Local authenticated smoke: 15 pass, 2 skipped
+Cron wrapper: db-check and sync-permissions passed; flock overlap skipped
+Actual cPanel deployment: BLOCKED — no host available
+```

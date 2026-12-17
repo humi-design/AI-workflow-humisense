@@ -4,6 +4,11 @@ The reference target is a cPanel host: a static frontend, a Python application
 managed by Passenger, MySQL 8 and cron. The same artifacts run on a VPS or a
 container host.
 
+For the Layer 16 cPanel package, compatibility audit, production checklist,
+backup/restore drill, rollback and smoke tests, use
+[`LAYER_16_CPANEL_DEPLOYMENT.md`](LAYER_16_CPANEL_DEPLOYMENT.md). The cron block
+below is a summary; `deploy/cpanel/cron.example` is the canonical schedule.
+
 ## Topology
 
 ### Recommended: split subdomains
@@ -181,16 +186,25 @@ cPanel → Cron Jobs. Use the absolute virtualenv Python and `cd` into the
 backend so `.env` and imports resolve:
 
 ```cron
-* * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run email-outbox >> /home/USER/logs/humisense-tasks.log 2>&1
-*/5 * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run db-check >> /home/USER/logs/humisense-tasks.log 2>&1
-*/10 * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run connector-retry >> /home/USER/logs/humisense-tasks.log 2>&1
-*/15 * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run alert-evaluate >> /home/USER/logs/humisense-tasks.log 2>&1
-0 * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run provider-health >> /home/USER/logs/humisense-tasks.log 2>&1
-*/30 * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run ml-anomaly-scan >> /home/USER/logs/humisense-tasks.log 2>&1
-* * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run ml-training >> /home/USER/logs/humisense-tasks.log 2>&1
-15 * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run approval-expiry >> /home/USER/logs/humisense-tasks.log 2>&1
-30 2 * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run retention-run >> /home/USER/logs/humisense-tasks.log 2>&1
+* * * * * /home/USER/humisense/deploy/cpanel/run_task.sh email-outbox
+* * * * * /home/USER/humisense/deploy/cpanel/run_task.sh canary-live-poll
+*/5 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh db-check
+*/5 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh connector-retry
+*/5 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh canary-sync
+*/5 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh production-alert-evaluate
+*/15 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh alert-evaluate
+*/15 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh inbox-overdue
+*/15 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh approval-expiry
+5 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh provider-health
+*/30 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh ml-anomaly-scan
+*/10 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh ml-training
+30 2 * * * /home/USER/humisense/deploy/cpanel/run_task.sh retention-run
+15 3 * * 0 /home/USER/humisense/deploy/cpanel/run_task.sh sync-permissions
 ```
+
+`run_task.sh` supplies `flock`, retries, log rotation and the stable
+`/home/USER/.humisense/site.env` paths. The task runner also uses MySQL
+`GET_LOCK`, so overlap is prevented even without `flock`.
 
 List available tasks:
 

@@ -1,13 +1,13 @@
 # Known limitations
 
-Last reviewed: 2026-12-16
+Last reviewed: 2026-12-17
 
 ## P0 — must resolve before production use
 
 | Limitation | Impact | Next action |
 |---|---|---|
 | No real Canary historian verification | The adapter is fixture-tested only; a customer's tag model and network may differ | Run tag browse and bounded history against a customer Views endpoint |
-| No real cPanel deployment or restore drill | Passenger, cron, TLS, file permissions and backup restore are documented but unverified | Execute `docs/DEPLOYMENT_CPANEL.md` on a real host and record results |
+| No real cPanel deployment or restore drill | Passenger, cron, TLS, file permissions and backup restore are packaged and locally tested but unverified on the customer host | Execute `docs/LAYER_16_CPANEL_DEPLOYMENT.md` on a real host and record the section 12 results |
 | No live third-party provider test | OpenAI, Anthropic and Groq contracts are tested with deterministic fixtures; no production key was used | Run a provider smoke test with a tenant-owned key and record latency and cost |
 | Legacy audit rows need re-ingestion | Events written before content verification stored hashes over microsecond timestamps that MySQL truncated | Reseed development data or export and re-ingest historical events |
 
@@ -38,6 +38,8 @@ Last reviewed: 2026-12-16
 - No separate time-series database; MySQL indexes are sufficient for the
   current bounded workload.
 - No load test at projected production concurrency.
+- Passenger WSGI cannot carry WebSockets. Humisense has no WebSocket routes today; a future real-time feature needs an ASGI host.
+- cPanel cron is not a distributed job queue; large ML training or connector backfills need a dedicated worker.
 
 ## Deliberately out of scope
 

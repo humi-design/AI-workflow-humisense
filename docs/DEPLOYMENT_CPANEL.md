@@ -1,48 +1,81 @@
 # cPanel deployment checklist
 
-The canonical deployment procedure is [`DEPLOYMENT.md`](DEPLOYMENT.md). This
-page is the release checklist and records what remains unverified.
+The full procedure, compatibility audit, environment reference, troubleshooting
+and rollback guide is
+[`LAYER_16_CPANEL_DEPLOYMENT.md`](LAYER_16_CPANEL_DEPLOYMENT.md). The generic
+deployment reference remains [`DEPLOYMENT.md`](DEPLOYMENT.md).
+
+## Status
+
+**BLOCKED.** No cPanel account, domain or MySQL instance was available in this
+environment. The assets below are implemented and locally tested; they have not
+been executed against the customer's host. Do not report a production
+deployment until every checkbox is complete and section 12 of the Layer 16
+guide is filled in.
 
 ## Release checklist
 
-- [ ] Build frontend with `VITE_API_BASE_URL=https://api.example.com/api/v1`.
-- [ ] Upload `frontend/dist` contents to `public_html`; add SPA `.htaccess`.
-- [ ] Upload backend excluding `.venv`, `.env`, `__pycache__`, logs.
-- [ ] Create the cPanel Python app with `passenger_wsgi.py` entry point.
+- [ ] Run `deploy/cpanel/audit_host.py` on the host and fix every `fail`.
+- [ ] Confirm Python 3.11+, Setup Python App, Passenger and `a2wsgi`.
+- [ ] Confirm MySQL 8.x and `utf8mb4_0900_ai_ci`.
+- [ ] Create a database-scoped MySQL user; no global privileges.
+- [ ] Create `~/.my.cnf` with mode 600 for backups.
+- [ ] Build frontend with `deploy/cpanel/build_frontend.sh --api-url ...`.
+- [ ] Upload `frontend/dist` contents to `public_html`.
+- [ ] Install `deploy/cpanel/public_html.htaccess` as `public_html/.htaccess`.
+- [ ] Upload backend excluding `.venv`, `.env`, `logs`, `tmp`, `var`.
+- [ ] Create the cPanel Python app: root `backend`, startup
+      `passenger_wsgi.py`, entry point `application`.
 - [ ] Install `requirements.txt` in the cPanel virtualenv.
 - [ ] Create `backend/.env` from `.env.example`; `chmod 600`.
 - [ ] Set `ENVIRONMENT=production`, `DEBUG=false`, strong `SECRET_KEY`,
       MySQL URL, exact `CORS_ORIGINS`, `ALLOWED_HOSTS`, `COOKIE_SECURE=true`.
+- [ ] Set `ENABLE_DOCS=false`, `LOG_FORMAT=json`, `DB_REQUIRE_ON_STARTUP=false`.
 - [ ] Set `EMAIL_TRANSPORT=smtp` and real SMTP credentials, or accept that
       verification/reset email is BLOCKED.
-- [ ] Set `WEBAUTHN_RP_ID` and `WEBAUTHN_ORIGIN` to the real frontend origin.
-- [ ] Run `alembic upgrade head` and `alembic current`.
-- [ ] Add cron jobs for `email-outbox`, `db-check` and `connector-retry`.
-- [ ] Restart Passenger (`tmp/restart.txt`).
+- [ ] Set `WEBAUTHN_RP_ID` and `WEBAUTHN_ORIGIN` to the frontend origin.
+- [ ] Run `deploy/cpanel/check_env.py --env-file backend/.env`.
+- [ ] Run `python -m alembic upgrade head` and `alembic current`.
+- [ ] Create `/home/USER/.humisense/site.env` from `site.env.example`;
+      `chmod 600`.
+- [ ] Install every entry from `deploy/cpanel/cron.example`.
+- [ ] Restart Passenger (`touch backend/tmp/restart.txt`).
 - [ ] Verify `/api/v1/health/live`, `/api/v1/health/ready`, `/api/v1/meta`.
 - [ ] Verify CORS preflight from the exact frontend origin.
-- [ ] Register a real organization, verify email, sign in, create a work item.
-- [ ] Confirm the audit event exists and a second tenant cannot read the item.
-- [ ] Run the backup and restore drill in
-      [`BACKUP_AND_RECOVERY.md`](BACKUP_AND_RECOVERY.md).
-- [ ] Record the release artifact hash and migration head.
+- [ ] Run `deploy/cpanel/smoke_test.py` with a real owner account.
+- [ ] Register/verify a real organization and sign in.
+- [ ] Verify work-item mutation, inbox, Copilot, Workforce and approval flow.
+- [ ] Verify one approved LLM provider call.
+- [ ] Verify Canary only if the factory network is reachable.
+- [ ] Confirm audit events and cross-tenant denial.
+- [ ] Run the backup and restore drill.
+- [ ] Record the release artifact hash and Alembic head.
 
-## Environment values that must not be defaulted
-
-`SECRET_KEY`, `DATABASE_URL`, SMTP credentials, `WEBAUTHN_RP_ID`,
-`WEBAUTHN_ORIGIN`, `CORS_ORIGINS` and `ALLOWED_HOSTS`. Production rejects
-debug mode, wildcard CORS and wildcard hosts.
-
-## Cron commands
+## Cron
 
 ```cron
-* * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run email-outbox >> /home/USER/logs/humisense-tasks.log 2>&1
-*/5 * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run db-check >> /home/USER/logs/humisense-tasks.log 2>&1
-*/10 * * * * cd /home/USER/humisense/backend && /home/USER/virtualenv/api.example.com/3.11/bin/python -m app.tasks.cli run connector-retry >> /home/USER/logs/humisense-tasks.log 2>&1
+* * * * * /home/USER/humisense/deploy/cpanel/run_task.sh email-outbox
+* * * * * /home/USER/humisense/deploy/cpanel/run_task.sh canary-live-poll
+*/5 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh db-check
+*/5 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh connector-retry
+*/5 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh canary-sync
+*/5 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh production-alert-evaluate
+*/15 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh alert-evaluate
+*/15 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh inbox-overdue
+*/15 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh approval-expiry
+5 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh provider-health
+*/30 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh ml-anomaly-scan
+*/10 * * * * /home/USER/humisense/deploy/cpanel/run_task.sh ml-training
+30 2 * * * /home/USER/humisense/deploy/cpanel/run_task.sh retention-run
+15 3 * * 0 /home/USER/humisense/deploy/cpanel/run_task.sh sync-permissions
 ```
+
+`run_task.sh` uses `flock` when available and the runner uses MySQL `GET_LOCK`;
+overlapping runs exit without duplicating work. Logs are written to
+`backend/logs/tasks-<task>.log` and rotated at 10 MB.
 
 ## Verification status
 
-**BLOCKED.** No cPanel account, domain or MySQL instance is available in this
-environment. The steps above have not been executed against a real host and
-must not be reported as a verified deployment.
+**BLOCKED.** The local dry run passed the audit, environment, migration,
+authenticated smoke, cron entrypoint and WSGI adapter checks. cPanel-specific
+checks remain unverified.
